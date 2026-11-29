@@ -100,10 +100,8 @@ if (autoTopic) {
         return null
       })
     }
-    result ??= await runJob({
-      agent: 'chatgpt', kind: 'prompt', label: 'คิดหัวข้อ + ให้คะแนน',
-      payload: { prompt, newChat: true }, timeoutMs: 20 * 60_000,
-    }).catch((err) => ({ error: err }))
+    result ??= await promptChatGPT(prompt, 'คิดหัวข้อ + ให้คะแนน', { timeoutMs: 20 * 60_000 })
+      .then((text) => ({ text }), (err) => ({ error: err }))
     const doneSlugs = new Set(done.map(slugify))
     const offered = parseScoredTopics(result?.text ?? '').filter((t) => !doneSlugs.has(slugify(t.title)))
     if (!offered.length) {
@@ -116,7 +114,7 @@ if (autoTopic) {
     // ── ตัวกันทำเรื่องซ้ำ: ChatGPT ตัดสินเนื้อเรื่องเทียบ 100 เรื่องล่าสุด แล้วตัดข้อที่ซ้ำทิ้ง ──
     console.log(`   ตรวจเรื่องซ้ำกับ ${recent.length} เรื่องล่าสุด…`)
     const screened = await screenTopics(offered, recent, async (prompt) =>
-      (await runJob({ agent: 'chatgpt', kind: 'prompt', label: 'ตรวจเรื่องซ้ำ', payload: { prompt, newChat: true }, timeoutMs: 10 * 60_000 }))?.text ?? '')
+      promptChatGPT(prompt, 'ตรวจเรื่องซ้ำ', { timeoutMs: 10 * 60_000 }))
     for (const r of screened.rejected) console.log(`   ✗ ซ้ำ ตัดออก · ${r.title}${r.sameAs ? ` — เหมือนเรื่อง "${r.sameAs.title}"` : ''}${r.why ? ` (${r.why})` : ''}`)
     if (!screened.judged && recent.length && screened.fresh.length) console.warn(`   ⚠ ChatGPT ตรวจเรื่องซ้ำไม่สำเร็จ${screened.error ? ` (${screened.error.message})` : ''} — ใช้ผลตรวจชื่อเรื่องในเครื่องอย่างเดียว`)
     rejected.push(...screened.rejected)
@@ -294,13 +292,45 @@ const lastLine = (text) =>
 const CHATGPT_DOWN_WAITS = [30, 60, 120, 240, 360]
 const waitText = (s) => (s < 60 ? `${s} วิ` : `${s / 60} นาที`)
 
+/**
+ * ChatGPT แจ้งเกินโควตา → ถามแท็บ Gemini เว็บแทนจนจบคลิปนี้ (ผู้ใช้ 29 พ.ย. 2026: "เจอลิมิต ให้สลับเป็น gemini เลย")
+ * ใช้ได้เฉพาะคำถามที่เริ่มแชตใหม่ — แชตต่อเนื่องของ ChatGPT ไม่มีใน Gemini
+ * Gemini เว็บล้มด้วย → ไม่สลับอีก ส่ง error ของ ChatGPT ให้ผู้เรียกตามเดิม
+ * var ไม่มีค่าเริ่มต้น (undefined = false) — ขั้นคิดหัวข้อเรียก promptChatGPT ก่อนถึงบรรทัดนี้:
+ * let ยังใช้ไม่ได้ (TDZ) และถ้าใส่ = false ไว้ บรรทัดนี้จะล้างค่าที่ขั้นคิดหัวข้อตั้งไว้
+ */
+var chatgptLimited // eslint-disable-line no-var
+var geminiFallbackDown // eslint-disable-line no-var
+
+async function promptChatGPT(prompt, label, { newChat = true, attachments, timeoutMs }) {
+  const canSwitch = newChat && !geminiFallbackDown
+  if (chatgptLimited && canSwitch) return askGeminiInstead(prompt, label, { attachments, timeoutMs })
+  try {
+    const result = await runJob({ agent: 'chatgpt', kind: 'prompt', payload: { prompt, newChat, ...(attachments?.length && { attachments }) }, timeoutMs, label })
+    return result?.text ?? ''
+  } catch (err) {
+    if (!/เกินโควตา/.test(err.message) || !canSwitch) throw err
+    chatgptLimited = true
+    console.warn(`   ${label}: ${err.message} — สลับไปใช้แท็บ Gemini เว็บแทนจนจบคลิปนี้`)
+    return askGeminiInstead(prompt, label, { attachments, timeoutMs }).catch((geminiErr) => {
+      geminiFallbackDown = true
+      throw new Error(`${err.message} · Gemini เว็บแทนไม่ได้: ${geminiErr.message}`)
+    })
+  }
+}
+
+async function askGeminiInstead(prompt, label, { attachments, timeoutMs }) {
+  if (attachments?.length) console.warn(`   ${label}: Gemini เว็บแนบรูปตัวละครไม่ได้ — ส่งเฉพาะข้อความ`)
+  return geminiWeb().ask(prompt, { label: `${label} (Gemini แทน ChatGPT)`, ...(timeoutMs && { timeoutMs }) })
+}
+
 /** ถาม ChatGPT ผ่านคิวของ bridge — ลองใหม่เมื่อหน้าเว็บค้างหรือ ChatGPT ตอบไม่ได้ */
 async function askChatGPT(prompt, label, { tries = 3, attachments, timeoutMs = 40 * 60_000, newChat = true } = {}) {
   let lastError
   for (let attempt = 1; ; attempt++) {
     try {
-      const result = await runJob({ agent: 'chatgpt', kind: 'prompt', payload: { prompt, newChat, ...(attachments?.length && { attachments }) }, timeoutMs, label })
-      if (result?.text?.trim()) return result.text
+      const text = await promptChatGPT(prompt, label, { newChat, attachments, timeoutMs })
+      if (text.trim()) return text
       lastError = new Error('ChatGPT ตอบกลับว่าง')
     } catch (err) {
       lastError = err
@@ -353,6 +383,11 @@ function altWriter() {
     return { name: 'Gemini API', ask: (prompt, { newChat = true } = {}) => chat.ask(prompt, { newChat }) }
   }
   if (kind !== 'gemini-web') return null
+  return geminiWeb()
+}
+
+/** แท็บ gemini.google.com ผ่านส่วนขยาย — ผู้เขียนตามตั้งค่า gemini-web และตัวแทน ChatGPT เมื่อ ChatGPT เกินโควตา */
+function geminiWeb() {
   return {
     name: 'Gemini เว็บ',
     async ask(prompt, { newChat = true, label = 'Gemini เว็บ', timeoutMs = 25 * 60_000 } = {}) {

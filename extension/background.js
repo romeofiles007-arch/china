@@ -353,7 +353,8 @@ async function runJob(job, agent) {
   // ChatGPT: แชตใหม่ = โหลดหน้าแรกใหม่ (แบบเดียวกับแผงข้าง) — กดปุ่ม New chat จาก content script ไม่ได้ผลกับหน้ารุ่นใหม่ (ต.ค. 2026)
   // โหลดจากตรงนี้ก่อนส่งงาน เพราะถ้าให้ content script โหลดหน้าเอง ตัวมันจะหายไปกลางงาน
   if ((agent === 'chatgpt' || agent === 'gemini') && job.kind === 'prompt' && job.payload.newChat !== false) {
-    await chrome.tabs.update(tab.id, { url: AGENTS[agent].match })
+    // Gemini: แท็บต้องอยู่หน้าสุดของหน้าต่าง — แท็บที่ซ่อนอยู่ส่งข้อความได้แต่ไม่วาดคำตอบ (ทดสอบ 29 พ.ย. 2026 รอเกิน 5 นาที)
+    await chrome.tabs.update(tab.id, { url: AGENTS[agent].match, ...(agent === 'gemini' && { active: true }) })
     await new Promise((resolve) => {
       const listener = (id, info) => {
         if (id === tab.id && info.status === 'complete') {
