@@ -575,7 +575,6 @@ function themeRule(themes, { story = false } = {}) {
   if (story) {
     return `**หลักคิดแกนของแต่ละข้อ (ระบบกำหนด ห้ามเปลี่ยน):**
 ${themes.map((t, i) => `${i + 1}. หลักคิดแกน: ${t.dhamma}`).join('\n')}
-')}
 - เลือกเหตุการณ์ในประวัติศาสตร์จีนที่สอนหลักคิดแกนของข้อนั้น — เรื่องทั้งหมดอยู่ในยุคจีนโบราณ ห้ามผูกกับด้านชีวิตของคนยุคนี้ และห้ามยกชีวิตคนยุคนี้มาเป็นเรื่องของคลิป
 - ให้เรื่องที่เป็นศึกสงคราม ราชสำนัก หรือการตัดสินใจครั้งใหญ่ของแม่ทัพ/ขุนนาง อยู่ในชุดอย่างน้อย 3 ข้อจาก 5 ข้อ
 - ห้ามใช้ "ปล่อยวาง" "อดทน" "ใจเย็น" หรือ "คิดบวก" เป็นแกนของเรื่องแทนหลักคิดที่กำหนด (พูดถึงประกอบได้สั้นๆ)`
@@ -620,7 +619,16 @@ export function pickThemes(n = 5, recent = []) {
   return areas.map((area, i) => ({ area, dhamma: dhammas[i] }))
 }
 
-export function scoredTopicsPrompt(blueprint, { titleLanguage = 'th', minutes = 5, avoid = [], seen = [], genre = 'mix', narration = 'novel', themes = pickThemes(5), mood = 'off' } = {}) {
+/** แนวทางจากยอดดูจริงของเพจ (โหมดวิเคราะห์ pipeline/lib/analysis.mjs) — ใช้ได้เท่าที่ไม่ขัดกฎอื่นใน prompt */
+export function insightsRule(insights, kind) {
+  if (!insights) return ''
+  return `
+**แนวทางจากยอดดูจริงของเพจเรา** — ${kind === 'script' ? 'ใช้กับวิธีเปิดเรื่องและเขียนบท' : 'ใช้เลือกเรื่อง ตั้งชื่อ และให้คะแนน'} เท่าที่ไม่ขัดกับกฎอื่นในคำสั่งนี้ ถ้าขัดให้ยึดกฎอื่น และห้ามทำเรื่องเดิมซ้ำ:
+${insights}
+`
+}
+
+export function scoredTopicsPrompt(blueprint, { titleLanguage = 'th', minutes = 5, avoid = [], seen = [], genre = 'mix', narration = 'novel', themes = pickThemes(5), mood = 'off', insights = '' } = {}) {
   const title = lang(titleLanguage)
   // ทั้งชุดเป็นหมวด 1 แบบย้อนรอยประวัติศาสตร์ → ใช้มุมเล่าและกฎธีมของแนวนี้แทนสูตรชีวิตคนยุคนี้
   const story = categoryOf(genre)?.id === 'sanguo' && narration === 'history'
@@ -635,7 +643,7 @@ ${genreRule(genre, narration)}${moodRule(mood, 'topics')}
 ${STORY_TITLE_RULE}
 ใช้มุมเล่าข้อละแบบ (ห้ามซ้ำกัน): ${pickAngles(5, story).map((a, i) => `${i + 1}) ${a}`).join(' · ')}
 ${themeRule(themes, { story })}
-${avoid.length ? `\nห้ามซ้ำหรือคล้ายกับหัวข้อที่ทำคลิปไปแล้ว:\n${avoid.map((t) => `- ${t}`).join('\n')}\n` : ''}${spreadRule(avoid)}${seen.length ? `\nหัวข้อเหล่านี้เคยเสนอไปแล้ว — ห้ามเสนอซ้ำ และห้ามเป็นสิ่งของ/เหตุการณ์/ปรากฏการณ์เดียวกันที่แค่เปลี่ยนถ้อยคำ ให้หาเรื่องใหม่ที่ยังไม่อยู่ในรายการ:\n${seen.slice(0, 80).map((t) => `- ${t}`).join('\n')}\n` : ''}
+${avoid.length ? `\nห้ามซ้ำหรือคล้ายกับหัวข้อที่ทำคลิปไปแล้ว:\n${avoid.map((t) => `- ${t}`).join('\n')}\n` : ''}${spreadRule(avoid)}${seen.length ? `\nหัวข้อเหล่านี้เคยเสนอไปแล้ว — ห้ามเสนอซ้ำ และห้ามเป็นสิ่งของ/เหตุการณ์/ปรากฏการณ์เดียวกันที่แค่เปลี่ยนถ้อยคำ ให้หาเรื่องใหม่ที่ยังไม่อยู่ในรายการ:\n${seen.slice(0, 80).map((t) => `- ${t}`).join('\n')}\n` : ''}${insightsRule(insights, 'topics')}
 ให้คะแนนแต่ละหัวข้อ 1–10 อย่างตรงไปตรงมา (ห้ามให้ทุกข้อเท่ากัน):
 - Hook = เห็นชื่อแล้วอยากกดดูทันทีแค่ไหน (อยากรู้ว่าเกิดอะไรขึ้น ปมของเรื่อง ภาพที่เห็นชัด มุมใหม่ของเรื่องที่คิดว่ารู้แล้ว)
 - Search = คนค้นหา/สนใจเรื่องนี้ได้ต่อเนื่องแค่ไหน (evergreen, เทศกาลจีนที่ใกล้มาถึง หรือกระแสหนัง/ซีรีส์จีนที่ยังแรง)
@@ -878,7 +886,7 @@ function scriptThemeRule(theme) {
 - ด้านชีวิตนี้สะท้อนผ่านสิ่งที่ตัวละครในเรื่องเจอ ไม่ต้องยกชีวิตคนยุคนี้มาเล่า · ห้ามพาไปเรื่องพ่อแม่ ลูก หลาน ถ้าด้านชีวิตไม่ใช่ครอบครัว\n`
 }
 
-export function scriptPrompt(blueprint, title, { language = 'th', targetMinutes = 10, wordsPerMinute = 150, profile = null, theme = null, engage = true, mood = 'off' } = {}) {
+export function scriptPrompt(blueprint, title, { language = 'th', targetMinutes = 10, wordsPerMinute = 150, profile = null, theme = null, engage = true, mood = 'off', insights = '' } = {}) {
   const vo = lang(language)
   return `${blueprint}
 
@@ -897,7 +905,7 @@ ${profile?.category === 'sanguo' && language !== 'en' ? `\n${profile.narration =
 ${STORY_CRAFT}
 
 ${STORY_ENDING}
-
+${insightsRule(insights, 'script')}
 ข้อกำหนดของ output — สำคัญมาก อ่านให้ครบ:
 - ตอบเป็น narration ล้วนในแชตโดยตรง อย่าสร้างไฟล์ให้ดาวน์โหลด
 - ห้ามใส่ code block, markdown, หัวข้อ, bullet, visual cue, stage direction, วงเล็บกำกับ

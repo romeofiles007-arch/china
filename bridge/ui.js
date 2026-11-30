@@ -400,7 +400,8 @@ export function createUi({ jobs, enqueue, lastPoll, token, port, json, readBody,
         const { recentTopics, GUARD_WINDOW } = await import('../pipeline/lib/topic-guard.mjs')
         if (req.method === 'POST') addSeenTitles((await readBody(req)).titles ?? [])
         const recent = recentTopics(GUARD_WINDOW).map((r) => ({ title: r.title, key: r.key }))
-        return json(res, 200, { done: listDoneTitles(), seen: listSeenTitles(), recent }), true
+        const { insightsText } = await import('../pipeline/lib/analysis.mjs')
+        return json(res, 200, { done: listDoneTitles(), seen: listSeenTitles(), recent, insights: insightsText('topics') }), true
       }
 
       if (req.method === 'GET' && path === '/api/projects') {

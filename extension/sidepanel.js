@@ -1532,7 +1532,7 @@ $('suggestTopics').addEventListener('click', async () => {
     const avoid = recent.length ? recent.map((r) => r.title) : history.done ?? []
     const seen = history.seen ?? []
     const text = await withBusy('suggestStatus', 'ChatGPT กำลังคิดหัวข้อและให้คะแนน', async () =>
-      askChatGPT(scoredTopicsPrompt(await blueprint(), { titleLanguage: S.language, minutes: S.minutes, avoid, seen, genre: S.genre, narration: clip?.narration, mood: newClipMood() })),
+      askChatGPT(scoredTopicsPrompt(await blueprint(), { titleLanguage: S.language, minutes: S.minutes, avoid, seen, genre: S.genre, narration: clip?.narration, mood: newClipMood(), insights: history.insights ?? '' })),
     )
     const offered = parseScoredTopics(text)
     // จำไว้ว่าเสนออะไรไปแล้ว — ครั้งหน้าให้ ChatGPT เลี่ยง (รวมข้อที่จะถูกตัดเพราะซ้ำ)
