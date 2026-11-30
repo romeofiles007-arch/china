@@ -35,6 +35,7 @@ import { kieKey, kieTier, kieBalance } from './lib/kie.mjs'
 import { clipSource, postPrompt, parsePost, savePost, readPost } from './lib/post.mjs'
 import { exportForAutoPost } from './lib/autopost.mjs'
 import { dueToday, runAnalysis, pickMode, insightsText, analysisUse, useLines, clipExplores, loadState as analysisState } from './lib/analysis.mjs'
+import { pageForNew, pageForClip, savePlan, plannedPage, clipCategory as pageCategory } from './lib/posting.mjs'
 import { geminiChat, writerOf, trimForWebWriter } from './lib/gemini_text.mjs'
 
 // ── อาร์กิวเมนต์ ──
@@ -74,6 +75,7 @@ process.env.CLIP_MOOD = resolveMood(process.env.CLIP_MOOD || config.script.mood)
 // ── แผนกคิดหัวข้อ (เฉพาะ --auto-topic): ChatGPT เสนอ 5 หัวข้อพร้อมคะแนน → เลือกคะแนนสูงสุดที่ยังไม่เคยทำ ──
 let topicPick = null
 let analysis = null
+let topicPage = null // เพจที่ทำคลิปนี้ให้ — เลือกก่อนคิดหัวข้อ
 if (autoTopic) {
   const { listDoneTitles, listSeenTitles, addSeenTitles } = await import('./lib/topics.mjs')
   const { recentTopics, screenTopics, GUARD_WINDOW } = await import('./lib/topic-guard.mjs')
@@ -100,9 +102,11 @@ if (autoTopic) {
     }).catch((err) => console.warn(`   วิเคราะห์ไม่สำเร็จ: ${err.message} — ทำคลิปต่อตามปกติ`))
   }
   else if (analysisState().enabled) console.log('   🔎 วิเคราะห์ยอดของวันนี้ทำไปแล้ว — รอบต่อไปพรุ่งนี้')
-  analysis = pickMode()
-  const insights = analysis.mode === 'guided' ? insightsText('topics') : ''
-  for (const t of useLines(analysisUse({ topicMode: analysis.mode }), 'topics')) console.log(`   ${t}`)
+  topicPage = pageForNew(config.script.genre)
+  if (topicPage) console.log(`   🎯 ทำเพื่อเพจ: ${topicPage.name}`)
+  analysis = pickMode({ page: topicPage?.key })
+  const insights = analysis.mode === 'guided' ? insightsText('topics', { page: topicPage?.key }) : ''
+  for (const t of useLines(analysisUse({ topicMode: analysis.mode, page: topicPage }), 'topics')) console.log(`   ${t}`)
   console.log(`   ${topicGemini ? topicGemini.name : 'ChatGPT'} กำลังเสนอหัวข้อและให้คะแนน…`)
   let topics = []
   for (let attempt = 1; attempt <= 3 && !topics.length; attempt++) {
@@ -161,6 +165,7 @@ if (autoTopic) {
   // บอกโปรแกรมในเครื่องว่าคลิปนี้ชื่ออะไร (runner อ่านบรรทัดนี้แล้วไม่แสดง)
   console.log(`@@autopilot ${JSON.stringify({ slug, title })}`)
   writeFileSync(join(projectDir(slug, 'script'), 'topics_scored.json'), JSON.stringify(topicPick, null, 2))
+  if (topicPage && !plannedPage(slug)) savePlan(slug, topicPage.key)
 }
 
 // ── หมวดของคลิป (พุทธประวัติ / พระเกจิ / ธรรมะทั่วไป) — หมวดพระเกจิดึงประวัติ + ภาพอ้างอิงจากวิกิพีเดียให้เอง ──
@@ -231,6 +236,7 @@ const state = {
   video: null,
   departments: Object.fromEntries(DEPARTMENTS.map((d) => [d.id, { status: 'waiting', detail: '', attempts: 0 }])),
   runs: (previous?.runs ?? 0) + 1,
+  page: previous?.page ?? null, // เพจที่ทำคลิปนี้ให้ { key, name } (ตั้งตอนเขียนบท)
   analysis: previous?.analysis ?? null, // ผลวิเคราะห์ที่ใช้เขียนบทนี้ (ตั้งตอนเขียนบทจริง — บทเดิมใช้ค่าเดิม)
   topic: topicPick ? { score: topicPick.chosen.score, why: topicPick.chosen.why, candidates: topicPick.candidates.length } : previous?.topic ?? null,
 }
@@ -445,7 +451,9 @@ async function scriptDepartment() {
     console.warn(existing.problem ? `   บทเดิมใช้ไม่ได้: ${existing.problem} — เขียนใหม่` : `   บทเดิมยาว ${existing.minutes.toFixed(1)} นาที ห่างจากเป้า ${existing.target} นาทีหลายเท่า — เขียนใหม่`)
     setAsideScript(existing.file)
   }
-  state.analysis = analysisUse({ topicMode: topicPick?.analysis?.mode ?? null, scriptExplores: clipExplores(slug) })
+  state.page = pageForClip(slug, pageCategory(slug))
+  state.analysis = analysisUse({ topicMode: topicPick?.analysis?.mode ?? null, scriptExplores: clipExplores(slug), page: state.page, topicPage: topicPage ?? state.page })
+  if (state.page) console.log(`   🎯 ทำเพื่อเพจ: ${state.page.name}${topicPage && topicPage.key !== state.page.key ? ` (เปลี่ยนจาก ${topicPage.name} เพราะเพจนั้นไม่รับหมวดของเรื่องนี้)` : ''}`)
   save()
   for (const t of useLines(state.analysis, 'script')) console.log(`   ${t}`)
   let feedback = ''
