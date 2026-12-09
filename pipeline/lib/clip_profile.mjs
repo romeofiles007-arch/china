@@ -1,8 +1,8 @@
 /**
- * โปรไฟล์ของคลิป — หมวด (สามก๊ก / ปราชญ์จีน / ตำนานจีน) + ข้อมูลบุคคล + ภาพอ้างอิง
+ * โปรไฟล์ของคลิป — หมวด (ค้าขาย / เงิน / วิธีคิด) + แนวคิดช่อง (concept) + ข้อมูลบุคคล + ภาพอ้างอิง
  *
  * เก็บที่ projects/<slug>/00_ref/
- *   profile.json   { category, figure?: { name, wiki, wikiTitle, url, summary, images: [{ file, source, page }] } }
+ *   profile.json   { category, concept, figure?: { name, wiki, wikiTitle, url, summary, images: [{ file, source, page }] } }
  *   figure_*.jpg   ภาพวาด/รูปปั้นโบราณของบุคคลนั้นจาก Wikimedia Commons (แนบให้ ChatGPT/Flow วาดตัวละครให้ตรงกัน)
  *   ภาพอ้างอิงเป็นงานศิลป์โบราณที่หมดลิขสิทธิ์ ไม่ใช่ภาพนักแสดงหรือภาพนิ่งจากภาพยนตร์
  *
@@ -13,7 +13,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, readd
 import { join, extname } from 'node:path'
 import { createHash } from 'node:crypto'
 import { ROOT, loadConfig } from './config.mjs'
-import { categoryOf, figureInTitle, figuresOf, ART_STYLES, RETIRED_ART_STYLES, NARRATIONS, resolveMood } from '../../extension/prompts.js'
+import { CONCEPT, categoryOf, figureInTitle, figuresOf, ART_STYLES, RETIRED_ART_STYLES, NARRATIONS, resolveMood } from '../../extension/prompts.js'
 import { readSelfNarrator, selfNarratorReady, SELF_NOT_READY } from './self_narrator.mjs'
 
 const UA = { 'user-agent': 'ChinaAuto/1.0 (personal storytelling video tool; Wikimedia API)' }
@@ -24,10 +24,10 @@ export const refDir = (slug) => join(ROOT, 'projects', slug, '00_ref')
 const profileFile = (slug) => join(refDir(slug), 'profile.json')
 
 /**
- * โปรไฟล์คลิปยุคธรรมะ (ก่อน พ.ย. 2026) — หมวดเก่า รูปพระ และวิธีเล่าแบบเก่า
+ * โปรไฟล์คลิปรุ่นเก่า (ยุคธรรมะ และยุควรรณกรรม/ปรัชญาจีน) — รหัสหมวดเก่า รูปพระ และวิธีเล่าแบบเก่า
  * อ่านแล้วแปลงเป็นของใหม่ทันที และทิ้งรูปอ้างอิงเก่าเสมอ
  */
-const LEGACY_CATEGORY = { buddha: 'sanguo', monk: 'sage', dhamma: 'tale' }
+const LEGACY_CATEGORY = { buddha: 'trade', monk: 'mindset', dhamma: 'money', sanguo: 'trade', sage: 'mindset', tale: 'money' }
 const LEGACY_NARRATION = { teach: 'novel', story: 'history' }
 export function migrateProfile(profile) {
   if (!profile) return profile
@@ -55,10 +55,6 @@ function saveProfile(slug, profile) {
   writeFileSync(profileFile(slug), JSON.stringify(profile, null, 2))
   return profile
 }
-
-// คำจับหมวด 1 — ครอบคลุมวรรณกรรมจีนคลาสสิกทุกเรื่องที่ใช้ได้ ไม่ใช่แค่สามก๊ก
-const SANGUO_WORDS = /สามก๊ก|ขงเบ้ง|จูกัดเหลียง|กวนอู|เล่าปี่|เตียวหุย|โจโฉ|ซุนกวน|ซุนเซ็ก|จูล่ง|สุมาอี้|จิวยี่|ลิโป้|ลกซุน|เกียงอุย|ฮวาโต๋|ม้าเฉียว|ตั๋งโต๊ะ|อ้วนเสี้ยว|เตียวเสียน|ผาแดง|เกงจิ๋ว|ไซอิ๋ว|เห้งเจีย|ซุนหงอคง|ซัมจั๋ง|เสวียนจั้ง|ตือโป๊ยก่าย|ซัวเจ๋ง|ซ้องกั๋ง|เหลียงซาน|บู๊สง|ลิมชอง|หลินชง|โลจิซิม|ห้องสิน|เกียงจูแหย|จื่อหยา|นาจา|หอแดง|เปาบุ้นจิ้น|ฌ้อปาอ๋อง|เซี่ยงหยี่|หลิวปัง|ฮั่นเกาจู่|หันสิน|เตียวเหลียง|ชอหาน|เลียดก๊ก|ตระกูลหยาง|มู่กุ้ยอิง|งักฮุย|มู่หลาน|เซฺว เหรินกุ้ย|จิ๋นซี|บูเช็กเทียน|ซือหม่า เชียน|ซือหม่าเชียน|หลี่ ไป๋|หลี่ไป๋|ไซซี|กุ้ยเฟย|ขุนศึก|แม่ทัพ|ราชวงศ์|ฮ่องเต้|จ๊กก๊ก|วุยก๊ก|ง่อก๊ก/
-const SAGE_WORDS = /ขงจื๊อ|เล่าจื๊อ|จวงจื่อ|จวงจื๊อ|เม่งจื๊อ|ซุนวู|ม่อจื๊อ|ฮั่นเฟย|พิชัยสงคราม|เต้าเต๋อ|หลุนหยฺวี่|ปรัชญาจีน|เต๋า|ขงจื่อ/
 
 // ชื่อเรื่องแบบเหตุการณ์ → เล่าตามวรรณกรรม · แบบสารคดี/ประวัติศาสตร์ → ย้อนรอยประวัติศาสตร์ (ใช้ตอนตั้ง "สุ่ม")
 const HISTORY_TITLE = /ประวัติศาสตร์|จดหมายเหตุ|บันทึก|ความจริง|ที่จริงแล้ว|หลักฐาน|พงศาวดาร/
@@ -89,10 +85,11 @@ function clipStyle(category, title) {
 export function detectCategory(title) {
   const t = String(title ?? '')
   const figure = figureInTitle(t)
-  if (figure) return figure.cat
-  if (SAGE_WORDS.test(t)) return 'sage'
-  if (SANGUO_WORDS.test(t)) return 'sanguo'
-  return 'tale'
+  // รายชื่อบุคคลเดิมยังมีรหัสหมวดเก่าอยู่จนกว่าจะเปลี่ยนรายชื่อ → แปลงผ่านตารางย้ายรหัสเสมอ
+  if (figure) return categoryOf(figure.cat)?.id ?? 'trade'
+  if (/เงิน|ออม|หนี้|ลงทุน|ทอง|ดอกเบี้ย|กู้|มรดก|รวย/.test(t)) return 'money'
+  if (/นิสัย|วินัย|ตัดสินใจ|ล้มเหลว|ผู้นำ|ใจ|เวลา/.test(t)) return 'mindset'
+  return 'trade'
 }
 
 /** บุคคลหลักของคลิป: หาจากรายชื่อของหมวดนั้นก่อน แล้วค่อยหาจากรายชื่อทั้งหมด */
@@ -198,7 +195,7 @@ export async function ensureProfile(slug, { title, genre, log = console.log } = 
     // โหมดผู้เล่าเรื่องต้องมีรูปหน้าผู้เล่าก่อน
     if (category === 'self' && !selfNarratorReady()) throw new Error(SELF_NOT_READY)
     // แนวเนื้อหา: autopilot สุ่มไว้แล้วตอนคิดหัวข้อ (CLIP_MOOD) → หัวข้อกับบทเป็นแนวเดียวกัน
-    profile = { category, title, ...clipStyle(category, title), mood: resolveMood(process.env.CLIP_MOOD || loadConfig().script?.mood) }
+    profile = { category, concept: CONCEPT, title, ...clipStyle(category, title), mood: resolveMood(process.env.CLIP_MOOD || loadConfig().script?.mood) }
     if (category === 'self') profile.self = { name: readSelfNarrator().name }
     // หมวดที่มีบุคคลจริง — ไม่มีชื่อใครในชื่อเรื่องก็ทำต่อได้ แค่ไม่มีภาพอ้างอิง
     if (figuresOf(category).length) {
