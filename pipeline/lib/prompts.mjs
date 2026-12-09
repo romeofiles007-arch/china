@@ -13,11 +13,11 @@ import * as shared from '../../extension/prompts.js'
 export const { cleanScript, parseTopics, GENRES, opensWithHaveYouEver, endsGeneric, tellsAsYou } = shared
 
 /** Blueprint คือแหล่งความจริงเดียวของกติกาทั้งหมด — ส่งไปทั้งฉบับทุกครั้ง ไม่สรุปย่อ */
-export const BLUEPRINT_MARK = 'V6 จีนโบราณ'
+export const BLUEPRINT_MARK = 'V7 นิทานธุรกิจจีนโบราณ'
 export function blueprint(config) {
   const text = readFileSync(join(ROOT, config.blueprint), 'utf8')
-  // กันรันจากสำเนาเก่า/ไฟล์ Blueprint ยุคธรรมะ แล้วได้บทผิดแนวทั้งคลิป
-  if (!text.includes(BLUEPRINT_MARK)) throw new Error(`Blueprint ที่ ${config.blueprint} ไม่ใช่รุ่นจีนโบราณ (V6) — กำลังรันจากสำเนาเก่าอยู่หรือเปล่า`)
+  // กันรันจากสำเนาเก่า/ไฟล์ Blueprint ยุคธรรมะหรือยุคจีนโบราณ (V6) แล้วได้บทผิดแนวทั้งคลิป
+  if (!text.includes(BLUEPRINT_MARK)) throw new Error(`Blueprint ที่ ${config.blueprint} ไม่ใช่รุ่นนิทานธุรกิจ (V7) — กำลังรันจากสำเนาเก่าอยู่หรือเปล่า`)
   return text
 }
 

@@ -5,8 +5,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { scriptPrompt, BUSINESS_ENDING, BUSINESS_PRINCIPLES, BUSINESS_SITUATIONS, tellsAsYou, endsGeneric } from '../extension/prompts.js'
+import { scriptPrompt, BUSINESS_ENDING, BUSINESS_PRINCIPLES, BUSINESS_SITUATIONS, CATEGORIES, tellsAsYou, endsGeneric, reviseLengthPrompt } from '../extension/prompts.js'
 import { migrateProfile } from '../pipeline/lib/clip_profile.mjs'
+import { BLUEPRINT_MARK } from '../pipeline/lib/prompts.mjs'
+import { trimForWebWriter } from '../pipeline/lib/gemini_text.mjs'
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
 const BLUEPRINT = read('extension/VDO Concept.txt')
@@ -25,11 +27,11 @@ const PROFILES = {
 }
 
 const THEME = { area: BUSINESS_SITUATIONS[0].name, dhamma: BUSINESS_PRINCIPLES[0].name }
-// Blueprint ยังเป็น V6 (เขียนใหม่ใน Task 7) → ตรวจเฉพาะส่วนที่ scriptPrompt เติมต่อท้าย
+// Blueprint V7 เป็นนิทานธุรกิจแล้ว → ตรวจทั้ง prompt (Blueprint + ส่วนที่ scriptPrompt เติมต่อท้าย)
 const promptOf = (profile, language, extra = {}) => {
   const p = scriptPrompt(BLUEPRINT, 'เถ้าแก่หลิวกับเหรียญอีแปะสามสิบอัน', { language, targetMinutes: 1, profile, theme: THEME, ...extra })
   assert.ok(p.startsWith(BLUEPRINT))
-  return p.slice(BLUEPRINT.length)
+  return p
 }
 
 for (const [name, profile] of Object.entries(PROFILES)) {
@@ -101,6 +103,72 @@ test('endsGeneric ไม่จับข้อคิดปกติที่ข�
   assert.equal(endsGeneric(`${story}\nชาฟรีถ้วยเดียว ซื้อลูกค้าประจำได้ทั้งตลาด\nถ้าคุณขายของออนไลน์\nลองดูว่าลูกค้าคนไหนหายไปสามเดือน`), false)
   assert.equal(endsGeneric(`${story}\nลองดูว่าของชิ้นไหนในร้านคุณ ให้ลูกค้าลองฟรีได้\nแล้วเริ่มพรุ่งนี้เช้า`), false)
   assert.equal(endsGeneric(`${story}\nบางครั้ง... การให้ก็คือการได้`), true)
+})
+
+test('endsGeneric ดู 5 บรรทัดท้าย (ข้อคิด 3 + ชวนคุย 2) · "บางที…" ที่ลงมือทำได้ไม่นับ', () => {
+  const story = 'เถ้าแก่หลิวรินชาถ้วยสุดท้าย\nเช้าวันต่อมา ลูกค้าต่อคิวยาวถึงท่าเรือ\nเงินในลิ้นชักกลับมาเต็ม'
+  const engage = 'ถ้าเป็นคุณ จะแจกก่อนไหม?\nเล่าให้ฟังในคอมเมนต์หน่อย'
+  // คำเปิดลอยๆ อยู่บรรทัดแรกของข้อคิด 3 บรรทัด ตามด้วยชวนคุย 2 บรรทัด — ต้องจับได้
+  assert.equal(endsGeneric(`${story}\nบางครั้ง... การให้ก็คือการได้\nลองเปิดดูรายชื่อลูกค้าเก่า\nแล้วทักเขาก่อนวันนี้\n${engage}`), true)
+  // "บางที…" ที่บอกสิ่งที่ทำได้จริง ไม่ใช่คำปิดลอยๆ
+  assert.equal(endsGeneric(`${story}\nบางทีร้านคุณก็ต้องการแค่ของให้ลองฟรีสักชิ้น\nลองเลือกมาหนึ่งอย่าง\nแล้วเริ่มพรุ่งนี้เช้า\n${engage}`), false)
+})
+
+test('Blueprint V7: ป้ายรุ่น หัวข้อที่ตัวตัด Gemini ใช้ ขนาด', () => {
+  assert.ok(BLUEPRINT.includes(BLUEPRINT_MARK))
+  assert.equal(BLUEPRINT_MARK, 'V7 นิทานธุรกิจจีนโบราณ')
+  assert.ok(BLUEPRINT.includes('### OUTPUT 4 —') && BLUEPRINT.includes('## 4. สูตร Hook'))
+  assert.ok(BLUEPRINT.length <= 29110, `ยาว ${BLUEPRINT.length}`)
+  assert.doesNotMatch(BLUEPRINT, /สามก๊ก|ขงเบ้ง|ไซอิ๋ว|จอมยุทธ์|ซ้องกั๋ง|ปรัชญาจีน|ถอดข้อคิด/)
+  assert.doesNotMatch(BLUEPRINT, BOOK_NAMES)
+  assert.match(BLUEPRINT, /ไม่การันตีผลตอบแทน/)
+  assert.match(BLUEPRINT, /ไม่มีเลือด|ห้ามเลือด/)
+})
+
+test('Blueprint V7: กฎหมวด 1–3 ตรงกับชื่อหมวดใน prompts.js · กฎลิขสิทธิ์ตำรา · กฎการเงิน · STAGE 2 ปิดด้วยข้อคิด', () => {
+  for (const c of CATEGORIES.filter((x) => !x.exclusive)) {
+    const n = c.name.match(/\d/)[0]
+    assert.ok(BLUEPRINT.includes(c.name), `ต้องมีชื่อหมวด ${c.name}`)
+    assert.match(BLUEPRINT, new RegExp(`\\*\\*กฎหมวด ${n} — `), `ต้องมีกฎหมวด ${n}`)
+  }
+  assert.match(BLUEPRINT, /ลิขสิทธิ์ตำรา/)
+  assert.match(BLUEPRINT, /ห้ามเอ่ยชื่อหนังสือหรือผู้เขียน/)
+  assert.match(BLUEPRINT, /ไม่แนะนำหุ้น/)
+  assert.match(BLUEPRINT, /ไม่ชวนกู้/)
+  const stage2 = BLUEPRINT.slice(BLUEPRINT.indexOf('### STAGE 2'), BLUEPRINT.indexOf('## 3. OUTPUT'))
+  assert.match(stage2, /ตอนจบของบท/)
+  assert.match(stage2, /ข้อคิด 2–3 บรรทัด/)
+  assert.doesNotMatch(BLUEPRINT, /ไม่สรุปบทเรียน|ไม่บอกวิธีเอาไปใช้|ไม่โยงชีวิตคนยุคนี้/)
+  // ภาพ: ฉาก/พร็อพการค้า
+  for (const prop of ['ลูกคิด', 'ตาชั่ง', 'อีแปะ', 'ถุงเงิน', 'ป้ายร้าน', 'ท่าเรือ', 'โรงเตี๊ยม']) assert.ok(BLUEPRINT.includes(prop), prop)
+  assert.match(BLUEPRINT, /abacus/)
+})
+
+test('prompt บททุกหมวดหลังตัดสำหรับ Gemini เว็บ ≤ 32,500 ตัวอักษร', () => {
+  for (const profile of Object.values(PROFILES)) for (const language of ['th', 'en', 'zh']) {
+    const n = trimForWebWriter(scriptPrompt(BLUEPRINT, 'ชื่อเรื่องทดสอบที่ยาวพอประมาณสำหรับวัดขนาด', { language, targetMinutes: 3, profile })).length
+    assert.ok(n <= 32500, `${profile.category}/${language} ยาว ${n}`)
+  }
+})
+
+test('BUSINESS_ENDING: โหมดผู้เล่าเรื่องใช้ ผม/คุณ ตลอด · ตัวอย่างเป็นแค่แนว คละหมวด · ไม่อ้าง Blueprint เก่า', () => {
+  assert.match(BUSINESS_ENDING, /โหมดผู้เล่าเรื่อง[^\n]*"ผม"[^\n]*"คุณ"[^\n]*ตลอดทั้งบท/)
+  assert.match(BUSINESS_ENDING, /ตัวอย่าง[^\n]*เป็นแค่แนว[^\n]*หลัก[^\n]*คนดู/)
+  assert.match(BUSINESS_ENDING, /ออม|เงินเก็บ/) // ตัวอย่างหมวดเงิน
+  assert.match(BUSINESS_ENDING, /นิสัย|ทุกเช้า/) // ตัวอย่างหมวดวิธีคิด
+  assert.doesNotMatch(BUSINESS_ENDING, /ข้อความเก่าใน Blueprint/)
+})
+
+test('BUSINESS_STYLE ไม่ยกเรื่องของหนังสือเล่มใดเป็นตัวอย่างห้าม', () => {
+  const p = promptOf(PROFILES.trade, 'th')
+  assert.doesNotMatch(p, /พ่อสองคน/)
+  assert.match(p, /เรื่องเล่าหรือตัวอย่างที่เป็นเอกลักษณ์ของหนังสือต้นทาง/)
+})
+
+test('ปรับความยาว: หัวคำสั่งเป็นนิทานธุรกิจ ไม่ใช่คลิปตำนาน', () => {
+  const p = reviseLengthPrompt('th', { minutes: 2, target: 1, draft: 'เถ้าแก่หลิวรินชา' })
+  assert.doesNotMatch(p, /คลิปตำนาน/)
+  assert.match(p, /นิทานธุรกิจ/)
 })
 
 test('autopilot ไม่สั่งเขียนใหม่เพราะมีข้อคิดแล้ว', () => {
