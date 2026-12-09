@@ -14,6 +14,17 @@ const profile = mkdtempSync(join(tmpdir(), 'production-panel-chrome-'))
 const source = readFileSync(join(root, 'extension/sidepanel.html'), 'utf8').replace(/<script\b[^>]*>[\s\S]*?<\/script>/g, '')
 const controller = readFileSync(join(root, 'extension/sidepanel.js'), 'utf8').split('// ── 🏭 ผลิตต่อเนื่อง —')[1]
 assert.ok(controller, 'production controller exists')
+// วิธีเล่าหมวด 1 เลิกใช้แล้ว — ค่าที่บันทึกไว้ถูกมองข้าม ไม่ error
+{
+  const { pickClip } = await import('../bridge/production.js')
+  const prompts = await import('../extension/prompts.js')
+  const picked = pickClip({ ...(await import('../bridge/production.js')).DEFAULT_SETTINGS, random: { genre: false, art: true, narration: true, language: false } }, { script: { genre: 'mix', targetMinutes: 1 } })
+  assert.equal(picked.env.CLIP_NARRATION, undefined, 'random.narration ที่ค้างอยู่ต้องไม่ส่ง CLIP_NARRATION')
+  assert.equal(picked.env.CLIP_ART_STYLE, 'random')
+  assert.equal('NARRATIONS' in prompts, false, 'prompts.js ไม่ export NARRATIONS')
+  assert.equal(/prodRandNarration|clipNarration/.test(source), false, 'sidepanel.html ไม่มีตัวเลือกวิธีเล่า')
+  assert.equal(/prodRandNarration|clipNarration/.test(readFileSync(join(root, 'extension/sidepanel.js'), 'utf8')), false, 'sidepanel.js ไม่อ้างตัวเลือกวิธีเล่า')
+}
 const fixture = `
 import { scheduleFromFields, scheduleFields, scheduleCopy } from '/extension/production-schedule.js';
 import { applyCategoryTheme } from '/extension/category-themes.js';
@@ -26,7 +37,7 @@ control.replaceChildren(box);section.replaceChildren(control);main.replaceChildr
 main.style.padding='12px';section.style.cssText='border:0;padding:0;margin:0;background:transparent';control.style.cssText='border:0;padding:0;margin:0;background:transparent';box.open=true;
 const $=id=>document.getElementById(id),selfMode=()=>false,localApp=async()=>({}),showFinishedVideo=async()=>true;
 window.calls=[];window.failSave=false;window.apiDelay=0;
-const data={settings:{count:5,start:'daily',time:'22:00',delayMin:20,delayMax:40,random:{genre:true,art:true,narration:false,language:false},languages:['th'],autoPost:'now',postPages:'all',pageQuota:{}},state:{active:false,made:0,failed:0,run:null,nextAt:null,history:[]},postTargets:2,postPages:[{key:'fb:a',kind:'facebook',name:'ใจใส ใจสบาย วันหยุด'},{key:'tk:why',kind:'tiktok',name:'@whytakorn'}]};
+const data={settings:{count:5,start:'daily',time:'22:00',delayMin:20,delayMax:40,random:{genre:true,art:true,language:false},languages:['th'],autoPost:'now',postPages:'all',pageQuota:{}},state:{active:false,made:0,failed:0,run:null,nextAt:null,history:[]},postTargets:2,postPages:[{key:'fb:a',kind:'facebook',name:'ใจใส ใจสบาย วันหยุด'},{key:'tk:why',kind:'tiktok',name:'@whytakorn'}]};
 window.fixture=data;
 const api=async(app,path,body)=>{
   window.calls.push({path,body:structuredClone(body)});

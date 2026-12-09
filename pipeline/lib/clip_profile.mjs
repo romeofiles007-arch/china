@@ -13,7 +13,7 @@ import { existsSync, readFileSync, writeFileSync, mkdirSync, copyFileSync, readd
 import { join, extname } from 'node:path'
 import { createHash } from 'node:crypto'
 import { ROOT, loadConfig } from './config.mjs'
-import { CONCEPT, categoryOf, figureInTitle, figuresOf, ART_STYLES, RETIRED_ART_STYLES, NARRATIONS, resolveMood } from '../../extension/prompts.js'
+import { CONCEPT, categoryOf, figureInTitle, figuresOf, ART_STYLES, RETIRED_ART_STYLES, resolveMood } from '../../extension/prompts.js'
 import { readSelfNarrator, selfNarratorReady, SELF_NOT_READY } from './self_narrator.mjs'
 
 const UA = { 'user-agent': 'ChinaAuto/1.0 (personal storytelling video tool; Wikimedia API)' }
@@ -28,11 +28,9 @@ const profileFile = (slug) => join(refDir(slug), 'profile.json')
  * อ่านแล้วแปลงเป็นของใหม่ทันที และทิ้งรูปอ้างอิงเก่าเสมอ
  */
 const LEGACY_CATEGORY = { buddha: 'trade', monk: 'mindset', dhamma: 'money', sanguo: 'trade', sage: 'mindset', tale: 'money' }
-const LEGACY_NARRATION = { teach: 'novel', story: 'history' }
 export function migrateProfile(profile) {
   if (!profile) return profile
   if (LEGACY_CATEGORY[profile.category]) profile.category = LEGACY_CATEGORY[profile.category]
-  if (LEGACY_NARRATION[profile.narration]) profile.narration = LEGACY_NARRATION[profile.narration]
   delete profile.monk
   delete profile.buddha
   return profile
@@ -56,29 +54,19 @@ function saveProfile(slug, profile) {
   return profile
 }
 
-// ชื่อเรื่องแบบเหตุการณ์ → เล่าตามวรรณกรรม · แบบสารคดี/ประวัติศาสตร์ → ย้อนรอยประวัติศาสตร์ (ใช้ตอนตั้ง "สุ่ม")
-const HISTORY_TITLE = /ประวัติศาสตร์|จดหมายเหตุ|บันทึก|ความจริง|ที่จริงแล้ว|หลักฐาน|พงศาวดาร/
-const NOVEL_TITLE = /ใคร|ทำไม|คืน|วันที่|ครั้ง|เมื่อ|ก่อน|หลัง|เรื่อง|เหตุการณ์|กลยุทธ์|กลศึก|ศึก|สาบาน|ไซอิ๋ว|ซ้องกั๋ง|ห้องสิน|วรรณกรรม|\?/
-
 /**
- * ลายเส้น + วิธีเล่าของคลิป ตามตั้งค่าคลิปตอนเริ่มทำ ("สุ่ม" = เลือกตอนนี้แล้วจำไว้กับคลิป ทุกขั้นใช้แบบเดียวกัน)
+ * ลายเส้นของคลิป ตามตั้งค่าคลิปตอนเริ่มทำ ("สุ่ม" = เลือกตอนนี้แล้วจำไว้กับคลิป ทุกขั้นใช้แบบเดียวกัน)
  */
-function clipStyle(category, title) {
+function clipStyle(category) {
   const config = loadConfig()
   const pick = (list) => list[Math.floor(Math.random() * list.length)]
-  // ผลิตต่อเนื่องส่ง CLIP_ART_STYLE / CLIP_NARRATION มาแทนตั้งค่าคลิป (สุ่มต่อคลิปโดยไม่แก้ค่าของผู้ใช้)
+  // ผลิตต่อเนื่องส่ง CLIP_ART_STYLE มาแทนตั้งค่าคลิป (สุ่มต่อคลิปโดยไม่แก้ค่าของผู้ใช้)
   // โหมดผู้เล่าเรื่อง: การ์ตูนหน้าเหมือนเจ้าของช่องเสมอ
   if (category === 'self') return { artStyle: 'doodle' }
   const chosen = process.env.CLIP_ART_STYLE || config.art?.style
   const art = RETIRED_ART_STYLES[chosen] ?? chosen
-  const artStyle =ART_STYLES[art] && art !== 'random' ? art : art === 'random' ? pick(Object.keys(ART_STYLES).filter((k) => k !== 'random')) : 'doodle'
-  if (category !== 'sanguo') return { artStyle }
-  const want = process.env.CLIP_NARRATION || config.script?.narration
-  const t = String(title ?? '')
-  const narration = NARRATIONS[want] && want !== 'random' ? want
-    : want === 'random' ? (HISTORY_TITLE.test(t) ? 'history' : NOVEL_TITLE.test(t) ? 'novel' : pick(['novel', 'history']))
-    : 'novel'
-  return { artStyle, narration }
+  const artStyle = ART_STYLES[art] && art !== 'random' ? art : art === 'random' ? pick(Object.keys(ART_STYLES).filter((k) => k !== 'random')) : 'doodle'
+  return { artStyle }
 }
 
 /** เดาหมวดจากชื่อเรื่อง */
@@ -195,7 +183,7 @@ export async function ensureProfile(slug, { title, genre, log = console.log } = 
     // โหมดผู้เล่าเรื่องต้องมีรูปหน้าผู้เล่าก่อน
     if (category === 'self' && !selfNarratorReady()) throw new Error(SELF_NOT_READY)
     // แนวเนื้อหา: autopilot สุ่มไว้แล้วตอนคิดหัวข้อ (CLIP_MOOD) → หัวข้อกับบทเป็นแนวเดียวกัน
-    profile = { category, concept: CONCEPT, title, ...clipStyle(category, title), mood: resolveMood(process.env.CLIP_MOOD || loadConfig().script?.mood) }
+    profile = { category, concept: CONCEPT, title, ...clipStyle(category), mood: resolveMood(process.env.CLIP_MOOD || loadConfig().script?.mood) }
     if (category === 'self') profile.self = { name: readSelfNarrator().name }
     // หมวดที่มีบุคคลจริง — ไม่มีชื่อใครในชื่อเรื่องก็ทำต่อได้ แค่ไม่มีภาพอ้างอิง
     if (figuresOf(category).length) {
@@ -203,7 +191,7 @@ export async function ensureProfile(slug, { title, genre, log = console.log } = 
       if (figure) profile.figure = figure
     }
     saveProfile(slug, profile)
-    log(`   หมวดของคลิป: ${profile.category}${profile.figure ? ` · ${profile.figure.name}` : ''}${profile.narration ? ` · วิธีเล่า ${profile.narration}` : ''} · ลายเส้น ${profile.artStyle}`)
+    log(`   หมวดของคลิป: ${profile.category}${profile.figure ? ` · ${profile.figure.name}` : ''} · ลายเส้น ${profile.artStyle}`)
   }
   // ยังไม่เคยดึงสำเร็จ (เช่น เน็ตหลุดรอบก่อน) → ลองใหม่
   if (profile.figure && !profile.figure.fetchedAt) {

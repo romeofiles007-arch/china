@@ -33,7 +33,7 @@ export const DEFAULT_SETTINGS = {
   delayMin: 20,
   delayMax: 40,
   // สุ่มหมวดไม่ติ๊กไว้ตั้งแต่แรก — เดิมติ๊กไว้แล้วทับหมวดที่ลูกค้าเลือก (ลูกค้า VDO แจ้ง 6 ธ.ค. 2026: เลือกแนวไหนก็ได้แบบสุ่ม)
-  random: { genre: false, art: true, narration: true, language: false },
+  random: { genre: false, art: true, language: false },
   languages: ['th'], // ภาษาที่สุ่มได้ (ใช้เมื่อ random.language)
   // off = เก็บในคลัง | now = เข้าคิวแล้วตั้งเวลาโพสต์ทันที · ไม่มีขั้น AI ตรวจแล้ว (ผู้ใช้ 16 พ.ย. 2026) — ค่าเก่า 'ai' นับเป็น 'now'
   autoPost: 'now',
@@ -178,7 +178,7 @@ export function pickClip(s, config, rand = Math.random, made = {}) {
     titleLanguage: s.random.language ? language : config.script.titleLanguage ?? language,
     minutes: config.script.targetMinutes,
     // clip_profile.mjs อ่านตัวแปรนี้แทน config — สุ่มต่อคลิปโดยไม่แตะตั้งค่าคลิปของผู้ใช้
-    env: { ...(s.random.art && { CLIP_ART_STYLE: 'random' }), ...(s.random.narration && { CLIP_NARRATION: 'random' }) },
+    env: { ...(s.random.art && { CLIP_ART_STYLE: 'random' }) },
   }
 }
 

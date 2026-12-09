@@ -1640,8 +1640,8 @@ let clip = null
 function renderClipSettings() {
   if (!clip) return
   for (const b of $('clipOrientation').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.value === clip.orientation))
-  // ลายเส้น · วิธีเล่าหมวด 1 — โปรแกรมในเครื่องรุ่นเก่าไม่ส่งมา → ซ่อน
-  for (const [id, key] of [['clipArtStyle', 'artStyle'], ['clipNarration', 'narration']]) {
+  // ลายเส้น — โปรแกรมในเครื่องรุ่นเก่าไม่ส่งมา → ซ่อน
+  for (const [id, key] of [['clipArtStyle', 'artStyle']]) {
     const box = $(id)
     const opts = clip.options[key] ?? []
     box.parentElement.hidden = !opts.length
@@ -1898,10 +1898,6 @@ $('clipOrientation').addEventListener('click', (e) => {
 $('clipArtStyle').addEventListener('click', (e) => {
   const b = e.target.closest('button')
   if (b && !localBusy()) saveClipSettings({ artStyle: b.dataset.value })
-})
-$('clipNarration').addEventListener('click', (e) => {
-  const b = e.target.closest('button')
-  if (b && !localBusy()) saveClipSettings({ narration: b.dataset.value })
 })
 $('clipPause').addEventListener('click', (e) => {
   const b = e.target.closest('button')
@@ -3864,7 +3860,7 @@ let prodFilled = false
  * ทับค่าที่เลือกไว้ในตั้งค่าคลิป — ไม่บอกไว้จะงงว่าเลือกสีน้ำแล้วทำไมได้ภาพยนตร์สมจริง
  */
 function showRandomOverride(random) {
-  for (const [id, key] of [['clipArtOverride', 'art'], ['clipNarrationOverride', 'narration']]) {
+  for (const [id, key] of [['clipArtOverride', 'art']]) {
     const el = $(id)
     if (el) el.hidden = !random?.[key]
   }
@@ -3876,7 +3872,7 @@ const prodTime = (t) => new Date(t).toLocaleString('th-TH', { hour: '2-digit', m
 function prodOptions() {
   return {
     count: $('prodUnlimited').checked ? 0 : Number($('prodCount').value),
-    random: { genre: $('prodRandGenre').checked, art: $('prodRandArt').checked, narration: $('prodRandNarration').checked, language: $('prodRandLang').checked },
+    random: { genre: $('prodRandGenre').checked, art: $('prodRandArt').checked, language: $('prodRandLang').checked },
     languages: [...$('prodLangs').querySelectorAll('input:checked')].map((i) => i.value),
     autoPost: $('prodAutoPost').querySelector('[aria-pressed="true"]')?.dataset.value ?? 'now',
     postPages: $('prodPages').querySelector('[aria-pressed="true"]')?.dataset.value ?? 'all',
@@ -4018,7 +4014,6 @@ function renderProd() {
     $('prodDelayMax').value = f.max
     $('prodRandGenre').checked = s.random.genre
     $('prodRandArt').checked = s.random.art
-    $('prodRandNarration').checked = s.random.narration
     $('prodRandLang').checked = s.random.language
     for (const i of $('prodLangs').querySelectorAll('input')) i.checked = s.languages.includes(i.value)
     for (const b of $('prodAutoPost').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.value === s.autoPost))
@@ -4216,7 +4211,7 @@ $('prodPages').addEventListener('click', (e) => {
   for (const x of $('prodPages').querySelectorAll('button')) x.setAttribute('aria-pressed', String(x === b))
   prodSave()
 })
-for (const id of ['prodStart', 'prodUnlimited', 'prodPauseMode', 'prodRandGenre', 'prodRandArt', 'prodRandNarration', 'prodRandLang']) {
+for (const id of ['prodStart', 'prodUnlimited', 'prodPauseMode', 'prodRandGenre', 'prodRandArt', 'prodRandLang']) {
   $(id).addEventListener('change', prodSave)
 }
 for (const id of ['prodCount', 'prodTime', 'prodDelayMin', 'prodDelayMax']) $(id).addEventListener('input', prodSave)
