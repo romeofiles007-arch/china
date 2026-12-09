@@ -64,8 +64,8 @@ function writeJson(file, data) {
 
 // ── บัญชี + การตั้งค่า ─────────────────────────────────────────────
 
-/** บัญชีที่ตั้งหมวดไว้ด้วยชื่อเก่า → ชื่อใหม่ (แปลงตอนอ่าน ไฟล์จะถูกเขียนใหม่เมื่อมีการบันทึกครั้งถัดไป) */
-const accountList = (list) => (Array.isArray(list) ? list : []).map((a) => (a && Array.isArray(a.categories) ? { ...a, categories: cleanCategories(a.categories) } : a))
+/** บัญชีที่ตั้งหมวดไว้ด้วยชื่อเก่า → ชื่อใหม่ · ชื่อที่ไม่รู้จักคงไว้ (ไม่งั้นรายการว่าง = รับทุกคลิป) (แปลงตอนอ่าน ไฟล์จะถูกเขียนใหม่เมื่อมีการบันทึกครั้งถัดไป) */
+const accountList = (list) => (Array.isArray(list) ? list : []).map((a) => (a && Array.isArray(a.categories) ? { ...a, categories: [...new Set(a.categories.map((c) => currentGenre(c) ?? c))] } : a))
 
 export function loadAccounts() {
   const raw = readJson(ACCOUNTS_FILE(), {})

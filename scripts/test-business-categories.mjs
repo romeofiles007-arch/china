@@ -28,7 +28,7 @@ test('detectCategory เดาจากคำในชื่อเรื่อ�
 })
 
 // ── Task 2: แปลงหมวดเก่าที่บันทึกไว้ ─────────────────────────────────
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 const postingTemp = mkdtempSync(join(tmpdir(), 'biz-cat-'))
@@ -69,4 +69,10 @@ test('migrateConfig แปลง script.genre เก่า ไม่แตะ mi
   assert.equal(migrateConfig({ script: { genre: 'หมวด 2 · ปรัชญาจีนโบราณ' } }).script.genre, 'หมวด 3 · วิธีคิดและนิสัยคนสำเร็จ')
   assert.equal(migrateConfig({ script: { genre: 'mix' } }).script.genre, 'mix')
   assert.equal(migrateConfig({ script: {} }).script.genre, undefined)
+})
+test('loadAccounts: ชื่อหมวดที่ไม่รู้จักคงไว้ ไม่กลายเป็นรายการว่าง (รับทุกคลิป)', () => {
+  mkdirSync(postingTemp, { recursive: true })
+  writeFileSync(join(postingTemp, 'accounts.json'), JSON.stringify({ facebook: [{ id: 'a', categories: ['ขยะ', 'หมวด 2 · ปรัชญาจีนโบราณ', 'ขยะ'] }] }))
+  assert.deepEqual(loadAccounts().facebook[0].categories, ['ขยะ', 'หมวด 3 · วิธีคิดและนิสัยคนสำเร็จ'])
+  rmSync(postingTemp, { recursive: true, force: true })
 })
