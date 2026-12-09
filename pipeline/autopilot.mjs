@@ -146,7 +146,7 @@ if (autoTopic) {
     if (!screened.judged && recent.length && screened.fresh.length) console.warn(`   ⚠ ChatGPT ตรวจเรื่องซ้ำไม่สำเร็จ${screened.error ? ` (${screened.error.message})` : ''} — ใช้ผลตรวจชื่อเรื่องในเครื่องอย่างเดียว`)
     rejected.push(...screened.rejected)
     guard = { window: recent.length, judged: screened.judged }
-    // คะแนนสูงสุดมักเป็นคนดังคนเดิม (ขงเบ้ง) — เรียงใหม่ให้หลีกคน/เรื่องที่เพิ่งทำ
+    // คะแนนสูงสุดมักเป็นตัวเอก/หลักธุรกิจเดิม — เรียงใหม่ให้หลีกคน/เรื่องที่เพิ่งทำ
     // ชื่อแนวสอน/ฮาวทูไม่เอา (บทเล่าเรื่องอย่างเดียวแล้ว) — ทุกข้อเป็นแนวสอนก็ยังใช้ ไม่ให้งานค้าง
     topics = pickVaried(storyTitlesFirst(screened.fresh), recent.map((r) => r.title))
     if (!topics.length) console.warn(`   หัวข้อที่เสนอซ้ำกับเรื่องที่ทำไปแล้วทุกข้อ — ขอชุดใหม่ (${attempt}/3)`)

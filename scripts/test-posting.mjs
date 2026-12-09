@@ -556,7 +556,7 @@ try {
 
   await test('หมวด: AI ระบุหมวด → เลือกเพจตามหมวด · เลือกหมวดเอง · ติ๊กเองแล้วไม่ถูกเปลี่ยน · กลับไปเลือกตามหมวด', async () => {
     // หมวดของตำนานจีน Auto ที่ AI เลือกได้ (เดิมใช้หมวดการ์ตูน "อวกาศ"/"ไดโนเสาร์" — ตั้งชื่อตัวแปรไว้ตามเดิม)
-    const [SPACE, DINO] = P.AI_CATEGORIES
+    const [SPACE, DINO] = ['trade', 'money']
     await call('/api/posting/facebook', { pageId: '7000001', token: 'good-token-dino-page-0001', name: 'เพจไดโนเสาร์' })
     let v = await call('/api/posting/facebook', { pageId: '7000002', token: 'good-token-space-page-002', name: 'เพจอวกาศ' })
     const dinoPage = v.facebook.find((a) => a.pageId === '7000001').id

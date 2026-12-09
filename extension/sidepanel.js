@@ -2018,7 +2018,7 @@ function renderCharacter() {
   $('charEnabled').disabled = !has
   $('charClear').disabled = !has
   $('charHint').textContent = !has
-    ? 'ยังไม่ได้ตั้ง — ระบบหาภาพให้เอง: หมวด 1 ใช้พระพุทธรูป · หมวด 2 ใช้ภาพจริงของพระเกจิ · หมวด 3 ใช้ตัวละครตาม Blueprint'
+    ? 'ยังไม่ได้ตั้ง — ระบบวาดตัวละครพ่อค้าจีนโบราณตาม Blueprint ให้เอง (ทั้ง 3 หมวด)'
     : character.active
       ? `ใช้ตัวละครนี้กับคลิปใหม่ (${character.images.length} รูป${character.description ? ' + คำอธิบาย' : ''}) — บันทึกไว้แล้ว`
       : 'ปิดไว้ — คลิปใหม่ใช้ตัวละครตาม Blueprint (ตัวละครยังบันทึกไว้)'
