@@ -76,3 +76,33 @@ test('loadAccounts: ชื่อหมวดที่ไม่รู้จัก
   assert.deepEqual(loadAccounts().facebook[0].categories, ['ขยะ', 'หมวด 3 · วิธีคิดและนิสัยคนสำเร็จ'])
   rmSync(postingTemp, { recursive: true, force: true })
 })
+
+// ── Task 8: กันซ้ำ แคปชัน ตัวละคร ─────────────────────────────────
+import { dedupePrompt } from '../extension/dedupe.js'
+import { postPrompt } from '../pipeline/lib/post.mjs'
+import { activeCharacter, updateCharacter, clearCharacter } from '../pipeline/lib/character.mjs'
+import { ROOT } from '../pipeline/lib/config.mjs'
+test('dedupePrompt ตามแนวนิทานธุรกิจ ไม่มีชื่อวรรณกรรมเดิม', () => {
+  const p = dedupePrompt([{ title: 'x' }], [])
+  assert.match(p, /นิทานธุรกิจจีนโบราณ/)
+  assert.match(p, /หลักธุรกิจเดียวกันในสถานการณ์เดียวกัน/)
+  assert.ok(!/สามก๊ก|ขงเบ้ง|ไซอิ๋ว/.test(p))
+})
+test('postPrompt ตามแนวนิทานธุรกิจ ไม่มีชื่อวรรณกรรม/หนังสือ', () => {
+  const p = postPrompt({ title: 't', script: 's' })
+  assert.match(p, /นิทานธุรกิจจีนโบราณ/)
+  assert.ok(!/สามก๊ก|ปรัชญาจีน|จอมยุทธ์/.test(p))
+})
+test('activeCharacter: หมวด trade ไม่มี figure ได้ตัวละครของผู้ใช้', () => {
+  const slug = '_t8_char'
+  const dir = join(ROOT, 'projects', slug, '00_ref')
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'profile.json'), JSON.stringify({ category: 'trade' }))
+  try {
+    updateCharacter({ enabled: true, description: 'พ่อค้าหนวดขาว' })
+    assert.equal(activeCharacter(slug)?.description, 'พ่อค้าหนวดขาว')
+  } finally {
+    clearCharacter()
+    rmSync(join(ROOT, 'projects', slug), { recursive: true, force: true })
+  }
+})

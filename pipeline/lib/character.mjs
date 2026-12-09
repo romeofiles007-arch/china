@@ -70,7 +70,6 @@ export function clearCharacter() {
 /**
  * ตัวละครหลักของคลิป
  *   - หมวดที่มีบุคคลจริงและมีภาพอ้างอิง → ภาพบุคคลนั้นของคลิปนั้น (projects/<slug>/00_ref/)
- *   - หมวดสามก๊ก / ปราชญ์จีนที่ไม่มีภาพ → ไม่ใช้ตัวละครของฉัน (ตัวหลักคือบุคคลในเรื่อง)
  *   - อื่นๆ → ตัวละครของฉัน ถ้าเปิดไว้และมีรูปหรือคำอธิบาย
  */
 export function activeCharacter(slug) {
@@ -85,13 +84,12 @@ export function activeCharacter(slug) {
   if (refs.length && profile.figure) {
     return { enabled: true, description: `บุคคลหลักของคลิปนี้: ${profile.figure.name} (ตัวละคร @hero)`, images: refs.map((f) => basename(f)), dir: refDir(slug), figure: profile.figure.name }
   }
-  if (profile?.category === 'sanguo' || profile?.category === 'sage') return null
   const c = readCharacter()
   return c.enabled && (c.images.length || c.description) ? c : null
 }
 
-/** หมวดที่ตัวละครหลักต้องเป็นการ์ตูนเต็มตัวเสมอ (บุคคลในประวัติศาสตร์ ห้ามเป็นตัวก้าง) */
-const fullBodyOf = (c, profile) => !!c?.images.length || ['sanguo', 'sage', 'self'].includes(profile?.category)
+/** ตัวละครหลักต้องเป็นการ์ตูนเต็มตัวเสมอเมื่อมีรูปอ้างอิง มีบุคคลจริงของคลิป หรือเป็นโหมดผู้เล่าเรื่อง */
+const fullBodyOf = (c, profile) => !!c?.images.length || !!profile?.figure || profile?.category === 'self'
 
 /** รูปสำหรับแนบไปกับงาน (ChatGPT / Flow) */
 export function characterAttachments(c = activeCharacter()) {
@@ -110,7 +108,7 @@ export function characterRule(c = activeCharacter(), profile = null) {
   const lines = ['- ตัวละครหลักของคลิปนี้กำหนดไว้แล้ว — ใช้ตัวละครนี้แทนตัวละครตัวอย่างใน Blueprint (กฎอื่นของ Blueprint ใช้เหมือนเดิม)']
   if (c.selfHost) {
     lines.push(c.images.length
-      ? `- รูปที่แนบ ${c.images.length} รูปคือภาพจริงของ${c.selfHost} ผู้เล่าเรื่องในคลิปนี้: เขียน Character Bible ของ @host ตามรูปหน้า ใบหน้า วัย ทรงผม แว่นตา (ถ้ามี) ให้ละเอียด สวมชุดจีนโบราณเรียบๆ เป็นการ์ตูนเต็มตัวหน้าเหมือนท่าน อย่างเคารพตามกฎ SACRED FIGURES`
+      ? `- รูปที่แนบ ${c.images.length} รูปคือภาพจริงของ${c.selfHost} ผู้เล่าเรื่องในคลิปนี้: เขียน Character Bible ของ @host ตามรูปหน้า ใบหน้า วัย ทรงผม แว่นตา (ถ้ามี) ให้ละเอียด สวมชุดจีนโบราณเรียบๆ เป็นการ์ตูนเต็มตัวหน้าเหมือนเขา`
       : `- ${c.selfHost} ผู้เล่าเรื่องในคลิปนี้ (@host): การ์ตูนเต็มตัว สวมชุดจีนโบราณเรียบๆ ท่าทางเป็นมิตร`)
     if (c.selfNote) lines.push(`- รายละเอียดเพิ่มเติมของท่าน: ${c.selfNote}`)
     lines.push('- ตัวละครอื่น (คนในเรื่องที่ยกตัวอย่าง) ออกแบบให้เข้ากับสไตล์เดียวกัน')
@@ -150,7 +148,7 @@ export function bodyStyleFlowNote(c = activeCharacter(), profile = null) {
 export function characterFlowNote(c = activeCharacter(), profile = null) {
   if (!c?.images.length) return ''
   const figure = figureStyle(profile)
-  if (c.selfHost) return `รูปที่แนบคือภาพจริงของ${c.selfHost} ผู้เล่าเรื่องในคลิป (ตัวละคร @host) — ทำเป็น${figure}หน้าเหมือนท่าน ห่มจีวร อย่างเคารพ ล็อกใบหน้า วัย รูปร่าง และสีจีวรตามรูปในทุกภาพ ห้ามล้อเลียน`
+  if (c.selfHost) return `รูปที่แนบคือภาพจริงของ${c.selfHost} ผู้เล่าเรื่องในคลิป (ตัวละคร @host) — ทำเป็น${figure}หน้าเหมือนเขา แต่งกายแบบคนจีนโบราณเรียบๆ ล็อกใบหน้า วัย รูปร่าง และสีเสื้อตามรูปในทุกภาพ ห้ามล้อเลียน`
   if (c.figure) return `รูปที่แนบคือภาพวาด/รูปปั้นโบราณของ${c.figure} (ตัวละคร @hero) — ทำเป็น${figure}อย่างให้เกียรติ ล็อกใบหน้า เครา ทรงผม หมวก และสีชุดตามรูปในทุกภาพ ห้ามวาดล้อเลียน ห้ามวาดเลียนแบบนักแสดง`
   return 'รูปที่แนบคือตัวละครหลัก ล็อกหน้าตา ทรงผม สี และชุดตามรูปนี้ในทุกภาพ'
 }

@@ -19,6 +19,10 @@ const TOKEN = 'SECRET-PAGE-TOKEN'
 const put = (name, data) => writeFileSync(join(process.env.POSTING_DIR, name), JSON.stringify(data))
 const item = (i, { key = 'fb:p1', age = 5 + i / 10, ...r } = {}) => ({ id: `q${i}`, slug: `clip_${i}`, file: 'a.mp4', title: `เรื่องที่ ${i}`, status: 'posted', category: 'ก', results: { [key]: { ok: true, postId: `v${i}`, at: now - age * DAY, url: `https://x/${i}`, ...r } } })
 put('accounts.json', { facebook: [{ id: 'p1', pageId: '1', name: 'เพจหนึ่ง', token: TOKEN }, { id: 'p2', pageId: '2', name: 'เพจสอง', token: TOKEN }], youtube: [], tiktok: [] })
+// คลิปที่ผลิตตามแนวธุรกิจมีโปรไฟล์ concept: 'business' — คลิปแนวเก่า (ไม่มี concept) ไม่ถูกนำมาวิเคราะห์
+const writeProfile = (slug, data) => { mkdirSync(join(dir, 'projects', slug, '00_ref'), { recursive: true }); writeFileSync(join(dir, 'projects', slug, '00_ref', 'profile.json'), JSON.stringify(data)) }
+for (let i = 0; i < 80; i++) writeProfile(`clip_${i}`, { concept: 'business' })
+writeProfile('old_clip', { narration: 'monk' })
 const setQueue = (n, more = []) => put('queue.json', [...Array.from({ length: n }, (_, i) => item(i)), ...more])
 
 const graph = Object.fromEntries(Array.from({ length: 41 }, (_, i) => [i, 1 - i / 100]))
@@ -78,14 +82,17 @@ try {
   assert.deepEqual([yt.a.views, yt.a.seconds], [12, 65])
 
   // ── ตาราง ──
-  const rows = A.buildRows({ now })
+  const rows = A.buildRows({ now, root: dir })
   assert.equal(rows.length, 8, 'ไม่รวมคลิปใหม่/ถูกลบ/ซ้ำ/TikTok/เพจที่ลบแล้ว')
   assert.ok(rows[0].ratio > 1 && rows.at(-1).ratio < 1)
   assert.equal(rows[0].watch, 0.25)
   assert.ok(Math.abs(rows[0].hold10 - 0.96) < 1e-9)
   // เพจเล็กไม่ถูกตัดสินด้วยยอดเพจใหญ่
-  const two = A.buildRows({ now, queue: [item(1), item(2), item(3, { key: 'fb:p2' })], stats: { posts: { 'fb:p1/v1': { views: 1000 }, 'fb:p1/v2': { views: 1000 }, 'fb:p2/v3': { views: 10 } } } })
+  const two = A.buildRows({ now, root: dir, queue: [item(1), item(2), item(3, { key: 'fb:p2' })], stats: { posts: { 'fb:p1/v1': { views: 1000 }, 'fb:p1/v2': { views: 1000 }, 'fb:p2/v3': { views: 10 } } } })
   assert.ok(two.every((r) => r.ratio === 1))
+  // โปรไฟล์แนวเก่า (ไม่มี concept) ข้ามแถว
+  const oldOnes = A.buildRows({ now, root: dir, queue: [item(1), { ...item(2), slug: 'old_clip' }], stats: { posts: { 'fb:p1/v1': { views: 1000 }, 'fb:p1/v2': { views: 1000 } } } })
+  assert.deepEqual(oldOnes.map((r) => r.slug), ["clip_1"])
   const stat = { at: now - 7 * DAY, snaps: [{ at: now - 6 * DAY, views: 50 }, { at: now, views: 90 }] }
   assert.deepEqual([A.viewsAt(stat, 1), A.viewsAt(stat, 7), A.viewsAt(stat, 3)], [50, 90, null])
   const prompt = A.analysisPrompt(A.rowsForAi(rows))
@@ -212,7 +219,10 @@ try {
   assert.match(A.insightsText('topics', { page: 'fb:p1' }), /เล่าเรื่องคน/)
   // ผลรุ่นแรก (ไม่มี how/why) ยังใช้ได้
   A.updateState((s) => { s.saved = s.active; s.active = { id: 'old', at: now, clips: 15, topics: [{ rule: 'แบบเก่า', evidence: 3 }], avoid: [], script: [], posting: [] } })
+  assert.equal(A.activeInsights(), null, 'ผลที่ไม่มี concept (แนวเก่า) ไม่ถูกใช้')
+  A.updateState((s) => { s.active.concept = 'business' })
   assert.equal(A.insightsText('topics'), '- แบบเก่า')
+  assert.equal(A.loadState().active.id, 'old')
   A.updateState((s) => { s.active = s.saved; delete s.saved })
   // AI ตอบเสีย: บันทึก error ผลเดิมไม่หาย และไม่ค้างสถานะกำลังทำ
   await assert.rejects(run({ ask: async () => 'ขอโทษ' }), /ไม่พบ JSON/)
@@ -269,6 +279,11 @@ try {
 
   // ── หน้า API ──
   setQueue(25)
+  // bridge วิเคราะห์จากโฟลเดอร์ projects จริงของ repo (gitignored) — สร้างโปรไฟล์ชั่วคราวแล้วลบตอนจบ
+  const { ROOT } = await import('../pipeline/lib/config.mjs')
+  const realSlugs = Array.from({ length: 25 }, (_, i) => `clip_${i}`)
+  for (const sl of realSlugs) { mkdirSync(join(ROOT, 'projects', sl, '00_ref'), { recursive: true }); writeFileSync(join(ROOT, 'projects', sl, '00_ref', 'profile.json'), JSON.stringify({ concept: 'business' })) }
+  process.on('exit', () => { for (const sl of realSlugs) rmSync(join(ROOT, 'projects', sl), { recursive: true, force: true }) })
   const jobs = new Map()
   let busy = false
   const queued = []

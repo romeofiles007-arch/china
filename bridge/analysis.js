@@ -4,7 +4,7 @@
  *   - ปุ่ม "วิเคราะห์ตอนนี้" ในแผงข้าง · รอบอัตโนมัติวันละครั้งอยู่ใน autopilot.mjs (ตอนเริ่มคลิปแรกของวัน)
  */
 import {
-  loadState, updateState, loadStats, collectStats, buildRows, guidedVsExplore, runAnalysis, activeInsights, isRunning, sameDay, hasRules, rowsForAi, groupTable, unseenPosts, pageCounts,
+  loadState, updateState, loadStats, collectStats, buildRows, guidedVsExplore, runAnalysis, activeInsights, isRunning, sameDay, hasRules, usableRules, rowsForAi, groupTable, unseenPosts, pageCounts,
   MIN_AGE_DAYS, MIN_CLIPS, ENOUGH_CLIPS, EXPLORE_RATE, PAGE_CLIPS,
 } from '../pipeline/lib/analysis.mjs'
 
@@ -61,7 +61,7 @@ export function createAnalysis({ jobs, enqueue, json, readBody, log, port, token
     const slim = ({ page, title, url, views, ratio, watch, hold10, ageDays }) => ({ page, title, url, views, ratio, watch, hold10, ageDays })
     return {
       enabled: state.enabled, apply: state.apply, active: state.active, pending: state.pending, error: state.error, lastAttemptAt: state.lastAttemptAt,
-      pendingUsable: hasRules(state.pending), using: !!activeInsights(), running: isRunning(state),
+      pendingUsable: usableRules(state.pending), using: !!activeInsights(), running: isRunning(state),
       stats: { tracked: Object.keys(stats.posts).length, ready: rows.length, collectedAt: stats.collectedAt, errors: stats.errors },
       limits: { minAgeDays: MIN_AGE_DAYS, minClips: MIN_CLIPS, enough: ENOUGH_CLIPS, explore: EXPLORE_RATE, page: PAGE_CLIPS },
       compare: guidedVsExplore(rows), groups: groupTable(rows), unseen: unseenPosts(all), perPage: pageCounts(rows),
@@ -88,7 +88,7 @@ export function createAnalysis({ jobs, enqueue, json, readBody, log, port, token
       if (path === '/api/analysis/use') {
         updateState((s) => {
           // id ต้องตรงกับที่ผู้ใช้เห็น — รอบใหม่อาจมาแทนระหว่างที่อ่านอยู่
-          if (!hasRules(s.pending) || s.pending.id !== body.id) throw new Error('ผลวิเคราะห์นี้ถูกแทนด้วยรอบใหม่แล้ว — ดูผลล่าสุดก่อน')
+          if (!usableRules(s.pending) || s.pending.id !== body.id) throw new Error('ผลวิเคราะห์นี้ถูกแทนด้วยรอบใหม่แล้ว — ดูผลล่าสุดก่อน')
           s.active = { ...s.pending, appliedAt: Date.now() }
           s.pending = null
         })

@@ -67,6 +67,8 @@ test('prompt หัวข้อ: นิทานธุรกิจ สถาน�
   assert.match(p, /สถานการณ์ \/ หลักธุรกิจแกน/)
   assert.doesNotMatch(p, /ซีรีส์จีน|เทศกาลจีน|ด้านชีวิต|หลักคิดแกน/)
   assert.doesNotMatch(p, BOOK_NAMES)
+  assert.doesNotMatch(p, /GENRE CATALOG/)
+  assert.match(p, /Genre = ชื่อหมวด/)
 })
 test('situationOf เดาสถานการณ์จากชื่อเรื่อง · parseScoredTopics อ่านคอลัมน์สถานการณ์/หลักธุรกิจ', () => {
   assert.ok(BUSINESS_SITUATIONS.length >= 18)

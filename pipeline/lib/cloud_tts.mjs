@@ -228,7 +228,7 @@ const EMOTION_STYLE = {
   excited: 'in an excited, energetic voice',
   serious: 'in a serious, weighty documentary voice',
   soft: 'in a soft, gentle voice',
-  // หมวด 1 สอนธรรม — เรียบ สงบ ทุ้ม ไม่ขึ้นลงมาก
+  // สไตล์เสียงผู้เล่านิทาน (คีย์ sage เป็นชื่อสไตล์เสียง ไม่ใช่หมวด) — เรียบ สงบ ทุ้ม ไม่ขึ้นลงมาก
   sage: 'in a calm, steady, low and even voice, like an old Chinese storyteller recounting a legend, with very little rise and fall',
 }
 
