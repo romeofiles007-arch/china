@@ -7,7 +7,7 @@ import {
   GUARD_WINDOW, NEAR_SAME, squash, similarity, nearSame,
   localDuplicate, dedupePrompt, parseDedupe, screenTopics,
 } from '../extension/dedupe.js'
-import { spreadRule, CLASSIC_WORKS } from '../extension/prompts.js'
+import { spreadRule } from '../extension/prompts.js'
 import { recentTopics } from '../pipeline/lib/topic-guard.mjs'
 
 let passed = 0
@@ -115,27 +115,23 @@ await test('ยังไม่มีเรื่องที่ทำไปแ�
   assert.equal(asked, 0)
 })
 
-await test('กระจายเรื่อง: บอกเรื่อง/บุคคลที่ทำไปเยอะแล้ว และเรื่องที่ยังไม่เคยทำ', () => {
+await test('กระจายเรื่อง: บุคคลที่ทำไปซ้ำ ห้ามใช้อีก · ตัวเอกแต่งขึ้นไม่ต้องกระจาย', () => {
   const titles = [
-    'ขงเบ้งยืมลูกธนูหนึ่งแสนดอกได้อย่างไร',
-    'กลเมืองร้างของขงเบ้ง',
-    'ทำไมกวนอูปล่อยโจโฉไป',
-    'สุมาอี้รอ 10 ปีเพื่ออะไร',
-    'ทำไมเห้งเจียต้องถูกขังใต้ภูเขา 500 ปี',
+    'ฟ่านหลี่ทิ้งเงินไว้ที่ไหนก่อนเปิดร้านแรก',
+    'เถ้าแก่หลิวกับร้านชาที่ต่อคิวทุกเช้า',
+    'เถาจูกงยอมขาดทุนปีแรกเพราะอะไร',
+    'ลฺหวี่ ปู้เหวย์ซื้อของที่ไม่มีใครมอง',
+    'ป้าเหมยกับผ้าไหมม้วนสุดท้าย',
   ]
   const rule = spreadRule(titles)
   assert.match(rule, /กระจายเรื่องให้ทั่ว/)
-  assert.match(rule, /สามก๊ก 4 คลิป/)
-  assert.match(rule, /ขงเบ้ง \(จูกัดเหลียง\) \(2 คลิป\)/) // บุคคลที่ทำไปซ้ำแล้ว ห้ามใช้อีกในรอบนี้
-  assert.ok(rule.includes('ยังไม่เคยทำเลย'))
-  for (const w of ['ซ้องกั๋ง', 'ห้องสิน', 'เปาบุ้นจิ้น', 'ชอหานสงคราม']) assert.ok(rule.includes(w), w)
-  assert.ok(!/- ทำไปเยอะแล้ว:.*ไซอิ๋ว/.test(rule), 'เรื่องที่ทำไปคลิปเดียวยังไม่นับว่าเยอะ')
-  // จับวรรณกรรมที่มาไม่ได้เลย → เหลือแค่กฎบุคคลที่เพิ่งทำ
-  // ประวัติยังน้อย (ไม่ถึง 4 คลิป) → ยังไม่นับว่าเรื่องไหนเยอะ แต่บุคคลที่เพิ่งทำห้ามใช้ซ้ำทันที
+  assert.match(rule, /ฟ่านหลี่ \(เถาจูกง\) \(2 คลิป\)/) // บุคคลที่ทำไปซ้ำแล้ว ห้ามใช้อีกในรอบนี้
+  assert.ok(!rule.includes('ยังไม่เคยทำเลย'), 'ไม่มีรายการวรรณกรรมแล้ว')
+  // ประวัติยังน้อย (ไม่ถึง 4 คลิป) → ยังไม่นับว่าใครเยอะ แต่บุคคลที่เพิ่งทำห้ามใช้ซ้ำทันที
   const few = spreadRule(titles.slice(0, 3))
-  assert.ok(!few.includes('ทำไปเยอะแล้ว') && /เพิ่งทำไป.*ขงเบ้ง.*กวนอู/.test(few), few)
-  assert.equal(spreadRule(['เล่าจื๊อสอนอะไรเรื่องถอยหนึ่งก้าว', 'นิทานจีนนกกระเรียนกับชาวนา', 'สุภาษิตจีนที่ใช้ได้จริง', 'ปรัชญาขันทีในวัง']).trim(), '**กระจายเรื่อง:** บุคคลที่เพิ่งทำไป ห้ามใช้ในรอบนี้: เล่าจื๊อ — เลือกคนอื่นหรือเรื่องอื่นแทน')
-  assert.equal(CLASSIC_WORKS.length, 10)
+  assert.ok(!few.includes('ทำไปหลายคลิป') && /เพิ่งทำไป.*ฟ่านหลี่/.test(few), few)
+  // ตัวเอกแต่งขึ้นล้วน → ไม่ต้องมีกฎ
+  assert.equal(spreadRule(['เถ้าแก่หลิวกับร้านชา', 'ป้าเหมยขายผ้า', 'อาเฮงเปิดโรงจำนำ', 'ลูกจ้างร้านชาที่ตื่นตีสี่']), '')
 })
 
 await test('หัวข้อที่เสนอในแผงข้างถูกตรวจซ้ำจริง (ไม่ใช่แค่ฝากไว้ใน prompt)', () => {
@@ -179,24 +175,24 @@ await test('มุมเล่าและหลักคิดแกนไม�
 await test('เลือกหัวข้อ: คะแนนสูงแต่เป็นคน/เรื่องที่เพิ่งทำ → หลีกให้เรื่องใหม่', async () => {
   const { pickVaried } = await import('../extension/prompts.js')
   const offered = [
-    { title: 'ขงเบ้งจะทำอย่างไรถ้าต้องเริ่มใหม่', score: 92 },
-    { title: 'บู๊สงปราบเสือด้วยอะไร', score: 80 },
-    { title: 'นิทานจีนชายชราเสียม้า', score: 78 },
+    { title: 'ฟ่านหลี่จะทำอย่างไรถ้าต้องเริ่มใหม่', score: 92 },
+    { title: 'อาเฮงเปิดโรงจำนำ', score: 80 },
+    { title: 'ป้าเหมยกับผ้าไหมม้วนสุดท้าย', score: 78 },
   ]
-  const recent = ['ขงเบ้งทิ้งกลยุทธ์อะไรไว้ให้คนรุ่นหลัง']
-  assert.equal(pickVaried(offered, recent)[0].title, 'บู๊สงปราบเสือด้วยอะไร')
+  const recent = ['ฟ่านหลี่ทิ้งเงินไว้ที่ไหนก่อนเปิดร้านแรก']
+  assert.equal(pickVaried(offered, recent)[0].title, 'อาเฮงเปิดโรงจำนำ')
   assert.equal(pickVaried(offered, recent).length, 3, 'ไม่ทิ้งข้อไหน แค่เรียงใหม่')
   // ไม่มีประวัติ → เรียงตามคะแนนเดิม
   assert.equal(pickVaried(offered, [])[0].title, offered[0].title)
-  // เรื่องเดียวกัน (สามก๊ก) แต่คนละคน → หักน้อยกว่าคนเดิม
-  const sameWork = [{ title: 'กวนอูกับคำสัญญา', score: 85 }, { title: 'ขงเบ้งกับพัดขนนก', score: 90 }]
-  assert.equal(pickVaried(sameWork, recent)[0].title, 'กวนอูกับคำสัญญา')
+  // คนละคน → ไม่หักคะแนน
+  const other = [{ title: 'ลฺหวี่ ปู้เหวย์กับของที่ไม่มีใครมอง', score: 85 }, { title: 'ฟ่านหลี่กับพัดขนนก', score: 90 }]
+  assert.equal(pickVaried(other, recent)[0].title, 'ลฺหวี่ ปู้เหวย์กับของที่ไม่มีใครมอง')
 })
 
 await test('กระจายเรื่องตั้งแต่คลิปแรก: บุคคลที่เพิ่งทำห้ามใช้ในรอบถัดไป', () => {
-  const rule = spreadRule(['ขงเบ้งทิ้งกลยุทธ์อะไรไว้ให้คนรุ่นหลัง'])
-  assert.match(rule, /เพิ่งทำไป.*ขงเบ้ง/)
-  assert.ok(!rule.includes('ทำไปเยอะแล้ว'))
+  const rule = spreadRule(['ฟ่านหลี่ทิ้งเงินไว้ที่ไหนก่อนเปิดร้านแรก'])
+  assert.match(rule, /เพิ่งทำไป.*ฟ่านหลี่/)
+  assert.ok(!rule.includes('ทำไปหลายคลิป'))
 })
 
 await test('autopilot เลือกหัวข้อแบบกระจายเรื่อง ไม่ใช่คะแนนสูงสุดตรงๆ', () => {
