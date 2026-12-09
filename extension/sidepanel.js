@@ -43,6 +43,11 @@ async function load() {
     S.topicModeDefaultV = 2
     await chrome.storage.local.set({ panel: S })
   }
+  // หมวดที่บันทึกไว้ก่อนเปลี่ยนแนว (ชื่อ/รหัสเก่า) → ชื่อหมวดใหม่ · อ่านไม่ออก = คละหมวด
+  if (S.genre && categoryGenre(S.genre) !== S.genre) {
+    S.genre = categoryGenre(S.genre)
+    await chrome.storage.local.set({ panel: S })
+  }
 }
 const save = () => chrome.storage.local.set({ panel: S })
 
@@ -1382,9 +1387,10 @@ async function startAutopilot({ title, autoTopic }) {
     const app = await localApp()
     // หัวข้อที่เลือกจากรายการที่เสนอ → ส่งแนวเนื้อหาที่ใช้ตอนเสนอไปด้วย บทจะได้แนวเดียวกัน · พิมพ์เอง/ให้ระบบคิด = ตามตั้งค่าคลิป
     const mood = !autoTopic && S.mood && S.scoredTopics?.some((t) => t.title === title) ? S.mood : undefined
-    // แก่นเรื่องที่ตัวตรวจเรื่องซ้ำสรุปไว้ → เก็บไว้กับคลิป ให้รอบถัดไปรู้ว่าคลิปนี้เล่าเรื่องอะไร (ดู extension/dedupe.js)
-    const key = S.scoredTopics?.find((t) => t.title === title)?.key
-    const { slug } = await api(app, '/api/autopilot', { title, autoTopic, genre: S.genre, language: S.language, minutes: S.minutes, mood, key })
+    // แก่นเรื่องที่ตัวตรวจเรื่องซ้ำสรุปไว้ + สถานการณ์/หลักธุรกิจ + หมวดของแถว → เก็บไว้กับคลิป (bridge: panelPick)
+    // บทจะยึดหลักธุรกิจเดียวกับตอนเสนอ และรอบถัดไปรู้ว่าคลิปนี้เล่าเรื่องอะไร (ดู extension/dedupe.js)
+    const picked = autoTopic ? null : S.scoredTopics?.find((t) => t.title === title)
+    const { slug } = await api(app, '/api/autopilot', { title, autoTopic, genre: S.genre, language: S.language, minutes: S.minutes, mood, key: picked?.key, theme: picked?.theme, rowGenre: picked?.genre })
     // เปิดแท็บ ChatGPT ไว้ก่อน — ถ้ายังไม่ได้ล็อกอินจะเห็นทันที
     if (!(await reuseTab('chatTabId', ['https://chatgpt.com/*', 'https://chat.openai.com/*']))) {
       const tab = await chrome.tabs.create({ url: CHATGPT_URL, active: false })

@@ -279,15 +279,11 @@ try {
 
   // ── หน้า API ──
   setQueue(25)
-  // bridge วิเคราะห์จากโฟลเดอร์ projects จริงของ repo (gitignored) — สร้างโปรไฟล์ชั่วคราวแล้วลบตอนจบ
-  const { ROOT } = await import('../pipeline/lib/config.mjs')
-  const realSlugs = Array.from({ length: 25 }, (_, i) => `clip_${i}`)
-  for (const sl of realSlugs) { mkdirSync(join(ROOT, 'projects', sl, '00_ref'), { recursive: true }); writeFileSync(join(ROOT, 'projects', sl, '00_ref', 'profile.json'), JSON.stringify({ concept: 'business' })) }
-  process.on('exit', () => { for (const sl of realSlugs) rmSync(join(ROOT, 'projects', sl), { recursive: true, force: true }) })
+  // bridge อ่านโปรไฟล์คลิปจากโฟลเดอร์ชั่วคราว (root) — ห้ามเขียน/ลบใน projects จริงของ repo (เครื่องผลิตมีคลิปจริงชื่อซ้ำได้)
   const jobs = new Map()
   let busy = false
   const queued = []
-  const api = createAnalysis({ jobs, scheduler: false, port: 1, token: 'T', log: () => {}, pipelineBusy: () => busy, readBody: async (q) => q.body ?? {}, json: (res, code, body) => Object.assign(res, { code, body }), enqueue: (agent, kind, payload) => { queued.push(agent); const j = { id: String(jobs.size), agent, status: agent === 'chatgpt' ? 'error' : 'running', error: 'ChatGPT เกินโควตา', result: {} }; jobs.set(j.id, j); fakeAsk(payload.prompt).then((text) => { j.result.text = text; if (agent === 'gemini') j.status = 'done' }); return j } })
+  const api = createAnalysis({ jobs, root: dir, scheduler: false, port: 1, token: 'T', log: () => {}, pipelineBusy: () => busy, readBody: async (q) => q.body ?? {}, json: (res, code, body) => Object.assign(res, { code, body }), enqueue: (agent, kind, payload) => { queued.push(agent); const j = { id: String(jobs.size), agent, status: agent === 'chatgpt' ? 'error' : 'running', error: 'ChatGPT เกินโควตา', result: {} }; jobs.set(j.id, j); fakeAsk(payload.prompt).then((text) => { j.result.text = text; if (agent === 'gemini') j.status = 'done' }); return j } })
   const call = async (path, { body, method = body ? 'POST' : 'GET', token = 'T', host = '127.0.0.1:1' } = {}) => { const res = {}; res.handled = await api.handle({ method, body, headers: { host, 'x-bridge-token': token } }, res, new URL(`http://127.0.0.1:1${path}`)); return res }
   assert.equal((await call('/api/other')).handled, false)
   assert.equal((await call('/api/analysis', { token: 'ผิด' })).code, 401)

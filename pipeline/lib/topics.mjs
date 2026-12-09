@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT } from './config.mjs'
-import { situationOf } from '../../extension/prompts.js'
+import { situationOf, currentGenre } from '../../extension/prompts.js'
 
 export function listDoneTitles() {
   const root = join(ROOT, 'projects')
@@ -30,8 +30,8 @@ export function listSeenTitles() {
 }
 
 /**
- * ด้านชีวิต + หลักคิดของคลิปล่าสุด (ใหม่สุดก่อน) — ให้คิดหัวข้อรอบถัดไปเลี่ยง
- * คลิปที่ทำก่อนมีระบบนี้ไม่มี theme → เดาด้านชีวิตจากชื่อเรื่อง
+ * สถานการณ์ + หลักธุรกิจแกนของคลิปล่าสุด (ใหม่สุดก่อน) — ให้คิดหัวข้อรอบถัดไปเลี่ยง
+ * คลิปที่ทำก่อนมีระบบนี้ไม่มี theme → เดาสถานการณ์จากชื่อเรื่อง
  */
 export function recentThemes(limit = 10) {
   const root = join(ROOT, 'projects')
@@ -57,6 +57,19 @@ export function themeOf(slug) {
   } catch {
     return null
   }
+}
+
+/**
+ * หัวข้อที่ผู้ใช้เลือกจากรายการที่แผงข้างเสนอ → { genre ที่ใช้ทำคลิป, chosen ที่เขียนลง topics_scored.json }
+ * แผงเลือกหมวดเอง = ใช้หมวดของแผง (รวมโหมดผู้เล่าเรื่อง) · แผงคละ = หมวดของแถว (ชื่อเก่าก็แปลงให้) อ่านไม่ออก = mix
+ * theme เก็บรูปเดิม { area, dhamma } — themeOf / recentThemes / ตัวกันเรื่องซ้ำอ่านจากตรงนี้
+ */
+export function panelPick({ title, key, theme, genre: rowGenre } = {}, panelGenre = 'mix') {
+  const genre = currentGenre(panelGenre) ?? currentGenre(rowGenre) ?? 'mix'
+  const text = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : null)
+  const chosen = { title: String(title ?? '').trim(), key: text(key), genre }
+  if (theme && typeof theme === 'object' && (text(theme.area) || text(theme.dhamma))) chosen.theme = { area: text(theme.area), dhamma: text(theme.dhamma) }
+  return { genre, chosen }
 }
 
 export function addSeenTitles(titles) {

@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from '
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { ROOT } from './config.mjs'
-import { GENRES, CATEGORIES as CLIP_CATEGORIES, currentGenre } from '../../extension/prompts.js'
+import { GENRES, categoryOf, currentGenre } from '../../extension/prompts.js'
 
 /** หมวดหมู่หัวข้อ — ชุดเดียวกับตอนหาหัวข้อ (extension/prompts.js) ใช้จับคู่คลิปกับเพจ/ช่อง */
 export const CATEGORIES = GENRES
@@ -120,12 +120,13 @@ export function allTargets(data = loadAccounts()) {
 
 /**
  * หมวดของคลิป (ชื่อหมวดแบบเดียวกับที่ตั้งให้เพจ) จากโปรไฟล์ที่ทำตอนผลิต projects/<slug>/00_ref/profile.json
+ * คลิปที่ผลิตก่อนเปลี่ยนแนวเก็บรหัสเก่าไว้ (sanguo/tale/monk …) → แปลงเป็นหมวดใหม่ (spec 2026-12-09 §6)
  * ไม่มีโปรไฟล์ / หมวดไม่รู้จัก → null (ให้ AI ระบุทีหลัง)
  */
 export function clipCategory(slug, root = ROOT) {
   try {
     const profile = JSON.parse(readFileSync(join(root, 'projects', slug, '00_ref', 'profile.json'), 'utf8'))
-    return CLIP_CATEGORIES.find((c) => c.id === profile.category)?.name ?? null
+    return categoryOf(profile.category)?.name ?? null
   } catch {
     return null
   }

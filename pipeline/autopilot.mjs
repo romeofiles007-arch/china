@@ -161,7 +161,7 @@ if (autoTopic) {
   title = topics[0].title
   console.log(`   เลือก: ${title} (${topics[0].score} คะแนน)`)
   const theme = topics[0].theme
-  if (theme?.area || theme?.dhamma) console.log(`   ด้านชีวิต: ${theme.area ?? '-'} · หลักคิดแกน: ${theme.dhamma ?? '-'}`)
+  if (theme?.area || theme?.dhamma) console.log(`   สถานการณ์: ${theme.area ?? '-'} · หลักธุรกิจแกน: ${theme.dhamma ?? '-'}`)
 }
 const slug = slugify(title)
 // ค่าใช้จ่าย: token ChatGPT ของคลิปนี้ (ช่วงคิดหัวข้อจดไว้ที่ไฟล์พัก → รวมเข้าคลิปตอนนี้)

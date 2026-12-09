@@ -13,8 +13,9 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, createRea
 import { pipeline as pipeStreams } from 'node:stream/promises'
 import { join, resolve, sep, extname } from 'node:path'
 import { ROOT, loadConfig, updateConfig, slugify } from '../pipeline/lib/config.mjs'
-import { topicsPrompt, scriptPrompt, parseTopics, cleanScript, GENRES } from '../pipeline/lib/prompts.mjs'
-import { ART_STYLES, RETIRED_ART_STYLES, MOODS, categoryOf } from '../extension/prompts.js'
+import { topicsPrompt, scriptPrompt, parseTopics, cleanScript } from '../pipeline/lib/prompts.mjs'
+import { ART_STYLES, RETIRED_ART_STYLES, MOODS, categoryOf, currentGenre } from '../extension/prompts.js'
+import { panelPick } from '../pipeline/lib/topics.mjs'
 import { createProduction } from './production.js'
 import { saveScript, loadScript } from '../pipeline/lib/stage2.mjs'
 import { createRunner } from './runner.js'
@@ -833,7 +834,10 @@ export function createUi({ jobs, enqueue, lastPoll, token, port, json, readBody,
         const language = ['th', 'en', 'zh'].includes(body.language) ? body.language : config.script.language
         const titleLanguage = ['th', 'en', 'zh'].includes(body.titleLanguage) ? body.titleLanguage : (config.script.titleLanguage ?? language)
         const minutes = Number(body.minutes) > 0 ? Number(body.minutes) : config.script.targetMinutes
-        const genre = GENRES.includes(body.genre) ? body.genre : 'mix'
+        // แผงข้างอาจยังเก็บชื่อหมวดรุ่นเก่าไว้ (chrome.storage) → แปลงเป็นชื่อใหม่ ไม่ใช่กลายเป็นคละหมวดเงียบๆ
+        // หัวข้อที่เลือกจากรายการที่เสนอ: แผงคละหมวด → ใช้หมวดของแถวนั้น (ดู panelPick)
+        const picked = title ? panelPick({ title, key: body.key, theme: body.theme, genre: body.rowGenre }, currentGenre(body.genre) ?? 'mix') : null
+        const genre = picked?.genre ?? currentGenre(body.genre) ?? 'mix'
         if (categoryOf(genre)?.id === 'self' && !selfMonkReady()) return json(res, 400, { error: SELF_NOT_READY }), true
         // เริ่มใหม่ตั้งแต่แผนกที่เลือก (ไม่ใส่ = ทำต่อจากที่ค้าง) — ต้องมีหัวข้อ ใช้กับคลิปที่มีอยู่แล้ว
         const restartFrom = title && ['script', 'voice', 'art', 'images', 'clips', 'edit'].includes(body.restartFrom) ? body.restartFrom : null
@@ -850,14 +854,13 @@ export function createUi({ jobs, enqueue, lastPoll, token, port, json, readBody,
           mkdirSync(join(ROOT, 'projects'), { recursive: true })
           writeFileSync(SELECTED_FILE, JSON.stringify({ n: 1, title, selectedAt: new Date().toISOString() }, null, 2))
         }
-        // แก่นเรื่องที่ตัวตรวจเรื่องซ้ำสรุปไว้ตอนเสนอหัวข้อ → เก็บไว้กับคลิป ให้รอบถัดไปเทียบเรื่องซ้ำได้แม่นขึ้น
-        // (ทำต่อคลิปเดิมไม่เขียนทับของเดิม)
-        const key = String(body.key ?? '').trim().slice(0, 120)
-        if (slug && key) {
+        // แก่นเรื่อง (ตัวตรวจเรื่องซ้ำ) + สถานการณ์/หลักธุรกิจ (theme) + หมวดของหัวข้อที่เลือกจากรายการที่เสนอ → เก็บไว้กับคลิป
+        // บทยึดหลักธุรกิจเดียวกับตอนเสนอ (themeOf) และรอบถัดไปเทียบเรื่องซ้ำได้แม่นขึ้น · ทำต่อคลิปเดิมไม่เขียนทับของเดิม
+        if (slug && picked && (picked.chosen.key || picked.chosen.theme)) {
           const pickFile = join(ROOT, 'projects', slug, '01_script', 'topics_scored.json')
           if (!existsSync(pickFile)) {
             mkdirSync(join(ROOT, 'projects', slug, '01_script'), { recursive: true })
-            writeFileSync(pickFile, JSON.stringify({ chosen: { title, key, genre }, candidates: [], at: Date.now(), guard: { by: 'panel' } }, null, 2))
+            writeFileSync(pickFile, JSON.stringify({ chosen: picked.chosen, candidates: [], at: Date.now(), guard: { by: 'panel' } }, null, 2))
           }
         }
         return json(res, 200, { slug, run: started }), true
@@ -977,7 +980,8 @@ export function createUi({ jobs, enqueue, lastPoll, token, port, json, readBody,
             // ลายเส้น — ใช้กับคลิปใหม่ (คลิปเดิมจำแบบที่ใช้ไว้ใน 00_ref/profile.json)
             if (ART_STYLES[body.artStyle]) c.art = { ...(c.art ?? {}), style: body.artStyle }
             // หมวดเนื้อหาที่เลือกในแผงข้าง — ผลิตต่อเนื่องใช้ค่านี้ (เดิมแผงข้างไม่ได้บันทึก ผลิตต่อเนื่องเลยไม่รู้หมวดที่เลือก)
-            if (body.genre === 'mix' || GENRES.includes(body.genre)) c.script.genre = body.genre
+            if (body.genre === 'mix') c.script.genre = 'mix'
+            else if (currentGenre(body.genre)) c.script.genre = currentGenre(body.genre)
             if (MOTION_PRESETS[body.motion]) c.render.motion = body.motion
             // ชวนคุยท้ายคลิป: 'on' (ค่าเริ่มต้น) | 'off' — ใช้กับบทที่เขียนหลังจากนี้
             if (['on', 'off'].includes(body.engage)) c.script.engage = body.engage === 'on'
@@ -1090,7 +1094,7 @@ export function createUi({ jobs, enqueue, lastPoll, token, port, json, readBody,
       if (req.method === 'POST' && path === '/api/topics') {
         const { titleLanguage, genre } = await readBody(req)
         const config = loadConfig()
-        if (GENRES.includes(genre)) config.script.genre = genre
+        if (currentGenre(genre)) config.script.genre = currentGenre(genre)
         if (titleLanguage) {
           if (!['th', 'en', 'zh'].includes(titleLanguage)) return json(res, 400, { error: 'ภาษาต้องเป็น th, en หรือ zh' }), true
           config.script.titleLanguage = titleLanguage

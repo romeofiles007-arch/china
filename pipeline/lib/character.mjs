@@ -116,7 +116,7 @@ export function characterRule(c = activeCharacter(), profile = null) {
   }
   if (c.figure) {
     lines.push(`- รูปที่แนบ ${c.images.length} รูปคือภาพวาด/รูปปั้นโบราณของ${c.figure}: เขียน Character Bible ของ @hero ตามใบหน้า เครา ทรงผม หมวก และสีชุดในรูป ทำเป็น${figure}อย่างให้เกียรติตามกฎ HISTORICAL FIGURES · ห้ามวาดเลียนแบบนักแสดง`)
-    lines.push('- ตัวละครอื่น (ขุนศึก ทหาร ชาวบ้าน ลูกศิษย์) ออกแบบให้เข้ากับสไตล์เดียวกัน')
+    lines.push('- ตัวละครอื่น (พ่อค้า เสมียน ลูกค้า คนแบกของ) ออกแบบให้เข้ากับสไตล์เดียวกัน')
     return lines.join('\n')
   }
   if (c.images.length) lines.push(`- รูปที่แนบ ${c.images.length} รูปคือตัวละครหลัก: เขียน Character Bible ตามหน้าตา ทรงผม สีผิว ชุด สี และสัดส่วนในรูปให้ละเอียด ให้ภาพทุกช็อตออกมาเป็นตัวเดียวกับในรูป`)

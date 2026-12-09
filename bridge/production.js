@@ -412,7 +412,12 @@ export function createProduction({ runner, log, json, readBody, scheduler = true
     // นับคลิปที่ล้มด้วย (ไม่เช็ก h.ok แล้ว): เดิมนับเฉพาะที่สำเร็จ พอหมวดไหนล้ม คิวก็ไม่ขยับ
     // ระบบจึงเลือกหมวดเดิมซ้ำไม่รู้จบ — 19 พ.ย. 2026 ล้ม 1 รอบ แล้วได้สามก๊กซ้ำทั้ง 3 รอบ
     const made = {}
-    for (const h of state.history) if (h.batch === state.batch && h.genre) made[h.genre] = (made[h.genre] ?? 0) + 1
+    // ประวัติที่บันทึกก่อนเปลี่ยนแนวเก็บรหัสเก่า (sanguo/sage/tale) → นับเป็นหมวดใหม่ ไม่งั้นสัดส่วนกลางชุดเพี้ยน
+    for (const h of state.history) {
+      if (h.batch !== state.batch || !h.genre) continue
+      const id = categoryOf(h.genre)?.id ?? h.genre
+      made[id] = (made[id] ?? 0) + 1
+    }
     const clip = pickClip(settings, config, Math.random, made)
     // ทำต่อคลิปที่ค้าง: สั่งด้วยชื่อเรื่องเดิม autopilot ข้ามแผนกที่เสร็จแล้วเอง (หมวด/ลายเส้นอยู่ในโปรไฟล์ของคลิปแล้ว)
     const again = state.resume

@@ -11,7 +11,8 @@ import {
 const TICK_MS = 10 * 60_000
 const ASK_TIMEOUT_MS = 10 * 60_000
 
-export function createAnalysis({ jobs, enqueue, json, readBody, log, port, token, pipelineBusy = () => false, scheduler = true, halted = () => false, cancelJob = () => {} }) {
+// root = โฟลเดอร์ที่มี projects/ (เทสต์ส่งโฟลเดอร์ชั่วคราว ไม่แตะโปรเจกต์จริง) · ไม่ใส่ = ROOT ของ repo
+export function createAnalysis({ jobs, enqueue, json, readBody, log, port, token, pipelineBusy = () => false, scheduler = true, halted = () => false, cancelJob = () => {}, root }) {
   let collecting = false
   let manual = false
 
@@ -56,7 +57,7 @@ export function createAnalysis({ jobs, enqueue, json, readBody, log, port, token
   function view() {
     const state = loadState()
     const stats = loadStats()
-    const all = buildRows({ stats })
+    const all = buildRows({ stats, ...(root && { root }) })
     const rows = rowsForAi(all)
     const slim = ({ page, title, url, views, ratio, watch, hold10, ageDays }) => ({ page, title, url, views, ratio, watch, hold10, ageDays })
     return {
@@ -108,7 +109,7 @@ export function createAnalysis({ jobs, enqueue, json, readBody, log, port, token
         if (manual || isRunning()) throw new Error('กำลังวิเคราะห์อยู่แล้ว')
         manual = true
         // ไม่รอผล — แผงข้างถามสถานะเอง
-        runAnalysis({ ask, log: (t) => log(`วิเคราะห์: ${t}`) })
+        runAnalysis({ ask, log: (t) => log(`วิเคราะห์: ${t}`), ...(root && { root }) })
           .catch((err) => log(`วิเคราะห์: ไม่สำเร็จ — ${err.message}`))
           .finally(() => { manual = false })
         return json(res, 200, view()), true
