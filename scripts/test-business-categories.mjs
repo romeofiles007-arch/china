@@ -26,3 +26,47 @@ test('detectCategory เดาจากคำในชื่อเรื่อ�
   assert.equal(detectCategory('ลูกจ้างที่ตื่นตีสี่ทุกวันจนเป็นนิสัย'), 'mindset')
   assert.equal(detectCategory('ร้านชาที่ขายแพงกว่าข้างๆ สามเท่า'), 'trade')
 })
+
+// ── Task 2: แปลงหมวดเก่าที่บันทึกไว้ ─────────────────────────────────
+import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+const postingTemp = mkdtempSync(join(tmpdir(), 'biz-cat-'))
+process.env.POSTING_DIR = postingTemp
+const { cleanCategories, loadAccounts, loadQueue } = await import('../pipeline/lib/posting.mjs')
+const { cleanSettings, DEFAULT_SETTINGS } = await import('../bridge/production.js')
+const { migrateConfig } = await import('../pipeline/lib/config.mjs')
+
+test('ตัวกรองหมวดของเพจ: ชื่อเก่า → ชื่อใหม่ ไม่ถูกทิ้ง', () => {
+  assert.deepEqual(cleanCategories(['หมวด 1 · วรรณกรรมจีน & วีรบุรุษ', 'หมวด 3 · ตำนานจอมยุทธ์ & นิทานจีน', 'ขยะ']),
+    ['หมวด 1 · ค้าขายและการตลาด', 'หมวด 2 · เงิน ออม และลงทุน'])
+})
+test('loadAccounts/loadQueue แปลงชื่อหมวดเก่า', () => {
+  writeFileSync(join(postingTemp, 'accounts.json'), JSON.stringify({
+    facebook: [{ id: 'a', categories: ['หมวด 2 · ปรัชญาจีนโบราณ'] }],
+    youtube: [{ id: 'b', categories: ['หมวด 1 · วรรณกรรมจีน & วีรบุรุษ'] }],
+    tiktok: [{ id: 'c', categories: ['หมวด 3 · ตำนานจอมยุทธ์ & นิทานจีน'] }],
+  }))
+  writeFileSync(join(postingTemp, 'queue.json'), JSON.stringify([
+    { id: 'q1', category: 'หมวด 1 · วรรณกรรมจีน & วีรบุรุษ' }, { id: 'q2', category: 'อะไรไม่รู้' }, { id: 'q3' },
+  ]))
+  const a = loadAccounts()
+  assert.deepEqual(a.facebook[0].categories, ['หมวด 3 · วิธีคิดและนิสัยคนสำเร็จ'])
+  assert.deepEqual(a.youtube[0].categories, ['หมวด 1 · ค้าขายและการตลาด'])
+  assert.deepEqual(a.tiktok[0].categories, ['หมวด 2 · เงิน ออม และลงทุน'])
+  const q = loadQueue()
+  assert.equal(q[0].category, 'หมวด 1 · ค้าขายและการตลาด')
+  assert.equal(q[1].category, 'อะไรไม่รู้')
+  assert.equal(q[2].category, undefined)
+  rmSync(postingTemp, { recursive: true, force: true })
+})
+test('สัดส่วนหมวดผลิตต่อเนื่อง: รหัสเก่า → รหัสใหม่', () => {
+  assert.deepEqual(cleanSettings({}, { ...DEFAULT_SETTINGS, genreShare: { sanguo: 50, sage: 30, tale: 20 } }).genreShare, { trade: 50, mindset: 30, money: 20 })
+  // ชนกัน (buddha+sanguo → trade) รวมค่า
+  assert.deepEqual(cleanSettings({}, { ...DEFAULT_SETTINGS, genreShare: { sanguo: 40, buddha: 20 } }).genreShare, { trade: 60 })
+})
+test('migrateConfig แปลง script.genre เก่า ไม่แตะ mix', () => {
+  assert.equal(migrateConfig({ script: { genre: 'หมวด 2 · ปรัชญาจีนโบราณ' } }).script.genre, 'หมวด 3 · วิธีคิดและนิสัยคนสำเร็จ')
+  assert.equal(migrateConfig({ script: { genre: 'mix' } }).script.genre, 'mix')
+  assert.equal(migrateConfig({ script: {} }).script.genre, undefined)
+})

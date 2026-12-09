@@ -13,7 +13,7 @@ const { ROOT } = await import('../pipeline/lib/config.mjs')
 const projectDir = mkdtempSync(join(ROOT, 'projects', '_targettest-'))
 const slug = basename(projectDir)
 const file = `${slug}.mp4`
-const category = 'หมวด 3 · ตำนานจอมยุทธ์ & นิทานจีน'
+const category = 'หมวด 2 · เงิน ออม และลงทุน'
 const clipAt = Date.now()
 const future = clipAt + 86400_000
 let passed = 0
@@ -48,7 +48,7 @@ const item = (extra = {}) => ({ ...P.newItem({ slug, file, title: 'คลิป�
 try {
   mkdirSync(join(projectDir, '00_ref'))
   mkdirSync(join(projectDir, '06_render'))
-  writeFileSync(join(projectDir, '00_ref', 'profile.json'), JSON.stringify({ category: 'tale' }))
+  writeFileSync(join(projectDir, '00_ref', 'profile.json'), JSON.stringify({ category: 'money' }))
   writeFileSync(join(projectDir, '06_render', file), '')
 
   await test('automatic enrollment reads clip category and selects its matching page', async () => {

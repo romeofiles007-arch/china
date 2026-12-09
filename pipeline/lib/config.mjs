@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
 import { join, dirname, resolve, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { currentGenre } from '../../extension/prompts.js'
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -36,11 +37,19 @@ function withDefaults(defaults, user) {
   return out
 }
 
+/** ค่าตั้งยุคเก่า → ยุคนิทานธุรกิจ: script.genre ที่เป็นชื่อหมวดเก่า → ชื่อใหม่ ('mix' คงเดิม) · แก้เฉพาะตอนอ่าน ไม่เขียนไฟล์กลับ */
+export function migrateConfig(config) {
+  const g = config?.script?.genre
+  const next = typeof g === 'string' ? currentGenre(g) : null
+  if (next && next !== g) config.script.genre = next
+  return config
+}
+
 export function loadConfig() {
   const hasDefaults = existsSync(DEFAULT_CONFIG_FILE)
-  if (!hasDefaults) return readJson(CONFIG_FILE)
+  if (!hasDefaults) return migrateConfig(readJson(CONFIG_FILE))
   const defaults = readJson(DEFAULT_CONFIG_FILE)
-  return existsSync(CONFIG_FILE) ? withDefaults(defaults, readJson(CONFIG_FILE)) : defaults
+  return migrateConfig(existsSync(CONFIG_FILE) ? withDefaults(defaults, readJson(CONFIG_FILE)) : defaults)
 }
 
 /** แก้การตั้งค่าแล้วบันทึกลงไฟล์ของผู้ใช้ — ทุกที่ที่เขียน config ต้องผ่านตรงนี้ */

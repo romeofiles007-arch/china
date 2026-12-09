@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync } from '
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { ROOT } from './config.mjs'
-import { GENRES, CATEGORIES as CLIP_CATEGORIES } from '../../extension/prompts.js'
+import { GENRES, CATEGORIES as CLIP_CATEGORIES, currentGenre } from '../../extension/prompts.js'
 
 /** หมวดหมู่หัวข้อ — ชุดเดียวกับตอนหาหัวข้อ (extension/prompts.js) ใช้จับคู่คลิปกับเพจ/ช่อง */
 export const CATEGORIES = GENRES
@@ -64,6 +64,9 @@ function writeJson(file, data) {
 
 // ── บัญชี + การตั้งค่า ─────────────────────────────────────────────
 
+/** บัญชีที่ตั้งหมวดไว้ด้วยชื่อเก่า → ชื่อใหม่ (แปลงตอนอ่าน ไฟล์จะถูกเขียนใหม่เมื่อมีการบันทึกครั้งถัดไป) */
+const accountList = (list) => (Array.isArray(list) ? list : []).map((a) => (a && Array.isArray(a.categories) ? { ...a, categories: cleanCategories(a.categories) } : a))
+
 export function loadAccounts() {
   const raw = readJson(ACCOUNTS_FILE(), {})
   return {
@@ -73,9 +76,9 @@ export function loadAccounts() {
       google: { ...DEFAULT_SETTINGS.google, ...raw.settings?.google },
       driveClient: { ...DEFAULT_SETTINGS.driveClient, ...raw.settings?.driveClient },
     },
-    facebook: Array.isArray(raw.facebook) ? raw.facebook : [],
-    youtube: Array.isArray(raw.youtube) ? raw.youtube : [],
-    tiktok: Array.isArray(raw.tiktok) ? raw.tiktok : [],
+    facebook: accountList(raw.facebook),
+    youtube: accountList(raw.youtube),
+    tiktok: accountList(raw.tiktok),
   }
 }
 
@@ -297,7 +300,8 @@ export function pageForClip(slug, category, { data = loadAccounts(), queue = loa
 }
 
 /** หมวดที่ถูกต้องเท่านั้น ไม่ซ้ำ */
-export const cleanCategories = (list) => [...new Set((Array.isArray(list) ? list : []).filter((c) => CATEGORIES.includes(c)))]
+/** ชื่อหมวดเก่าที่บันทึกไว้ถูกแปลงเป็นชื่อใหม่ก่อนกรอง — ไม่งั้นเพจที่มีแต่ชื่อเก่าจะกลายเป็น "รับทุกคลิป" */
+export const cleanCategories = (list) => [...new Set((Array.isArray(list) ? list : []).map((c) => currentGenre(c) ?? c).filter((c) => CATEGORIES.includes(c)))]
 
 export function findTarget(data, key) {
   const [kind, id] = String(key).split(':')
@@ -322,7 +326,7 @@ export function cleanSlots(slots) {
 
 export function loadQueue() {
   const raw = readJson(QUEUE_FILE(), [])
-  return Array.isArray(raw) ? raw : []
+  return Array.isArray(raw) ? raw.map((q) => (q && typeof q.category === 'string' ? { ...q, category: currentGenre(q.category) ?? q.category } : q)) : []
 }
 
 export function saveQueue(queue) {

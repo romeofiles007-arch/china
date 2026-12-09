@@ -40,7 +40,7 @@ export const DEFAULT_SETTINGS = {
   // โพสต์ลงเพจไหน: all = ระบบกระจายเอง แพลตฟอร์มละ 1 เพจ/ช่องที่รับหมวดของคลิป (กฎห้ามโพสต์ซ้ำ) · split = แบ่งคลิปตามจำนวนที่ตั้งต่อเพจ (คลิปละเพจเดียว)
   postPages: 'all',
   pageQuota: {}, // { "fb:<id>" | "yt:<id>": จำนวนคลิปต่อชุด } ใช้เมื่อ postPages = split
-  // สัดส่วนหมวดเมื่อสุ่มหมวด (random.genre) — { buddha: %, monk: %, dhamma: % } · ว่าง/รวม 0 = เท่าๆ กัน
+  // สัดส่วนหมวดเมื่อสุ่มหมวด (random.genre) — { trade: %, money: %, mindset: % } · ว่าง/รวม 0 = เท่าๆ กัน
   // ผู้ใช้ (19 พ.ย. 2026): ใช้หลายเพจ แต่ละเพจรับคนละหมวด → กำหนดได้ว่าหมวดไหนผลิตมากน้อยเท่าไร
   genreShare: {},
 }
@@ -60,6 +60,17 @@ function readJson(file, fallback) {
   } catch {
     return fallback
   }
+}
+
+/** สัดส่วนหมวดที่คีย์เป็นรหัสเก่า (sanguo/sage/tale/buddha/…) → รหัสใหม่ · ชนกันรวมค่า · คีย์ที่ไม่รู้จักคงไว้ให้ตัวกรองด้านล่างจัดการ */
+function migrateShare(share) {
+  const out = {}
+  for (const [k, v] of Object.entries(share ?? {})) {
+    const id = categoryOf(k)?.id ?? k
+    const n = Number(v)
+    out[id] = Number.isFinite(n) && Object.hasOwn(out, id) ? Number(out[id]) + n : v
+  }
+  return out
 }
 
 /** ค่าที่ผู้ใช้ส่งมา → ค่าที่ปลอดภัย */
@@ -89,10 +100,11 @@ export function cleanSettings(input = {}, base = DEFAULT_SETTINGS) {
   }
   s.pageQuota = { ...(s.pageQuota ?? {}) }
   if (input.genreShare && typeof input.genreShare === 'object') {
+    const share = migrateShare(input.genreShare)
     s.genreShare = {}
-    for (const id of SHARE_CATEGORIES) if (Number.isFinite(Number(input.genreShare[id]))) s.genreShare[id] = int(input.genreShare[id], 0, 100)
+    for (const id of SHARE_CATEGORIES) if (Number.isFinite(Number(share[id]))) s.genreShare[id] = int(share[id], 0, 100)
   }
-  s.genreShare = { ...(s.genreShare ?? {}) }
+  s.genreShare = migrateShare(s.genreShare) // ค่าที่บันทึกไว้ยุคเก่าใช้รหัสหมวดเก่า
   // ย้ายค่าครั้งเดียว: ค่าที่บันทึกไว้ว่า "สุ่มหมวด" มาจากค่าตั้งต้นเดิม → เอาติ๊กออก ยกเว้นคนที่ตั้งสัดส่วนหมวดไว้ (ตั้งใจสุ่มจริง)
   // หลังจากนี้ติ๊กเองได้ตามปกติ — genreDefaultV กันไม่ให้ย้ายซ้ำ
   if (input.genreDefaultV >= 1) s.genreDefaultV = 1
