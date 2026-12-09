@@ -2,7 +2,7 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT } from './config.mjs'
-import { lifeAreaOf } from '../../extension/prompts.js'
+import { situationOf } from '../../extension/prompts.js'
 
 export function listDoneTitles() {
   const root = join(ROOT, 'projects')
@@ -45,7 +45,7 @@ export function recentThemes(limit = 10) {
     let theme = null
     try { theme = JSON.parse(readFileSync(join(dir, 'topics_scored.json'), 'utf8'))?.chosen?.theme ?? null } catch {}
     const title = readFileSync(titleFile, 'utf8').trim()
-    rows.push({ at: statSync(titleFile).mtimeMs, area: theme?.area ?? lifeAreaOf(title), dhamma: theme?.dhamma ?? null })
+    rows.push({ at: statSync(titleFile).mtimeMs, area: theme?.area ?? situationOf(title), dhamma: theme?.dhamma ?? null })
   }
   return rows.sort((a, b) => b.at - a.at).slice(0, limit).map(({ area, dhamma }) => ({ area, dhamma }))
 }

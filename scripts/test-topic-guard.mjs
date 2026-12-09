@@ -161,14 +161,14 @@ await test('โปรแกรมในเครื่องส่งเรื�
 // ผู้ใช้ (19 พ.ย. 2026): "ทำไมทำแต่เรื่องเดิม" — prompt เสนอหัวข้อเคยฝังชื่อขงเบ้ง/ซุนวู/เล่าจื๊อไว้ในมุมเล่าและหลักคิดแกน
 // ChatGPT จึงเสนอคนเดิมทุกรอบ แล้วระบบเลือกข้อคะแนนสูงสุด (คนดังสุด = ขงเบ้ง) ทุกครั้ง
 await test('มุมเล่าและหลักคิดแกนไม่ผูกกับบุคคลหรือเรื่องใดเรื่องหนึ่ง', async () => {
-  const { ANGLES, WISDOM_POINTS, FIGURES } = await import('../extension/prompts.js')
+  const { ANGLES, BUSINESS_PRINCIPLES, FIGURES } = await import('../extension/prompts.js')
   const names = FIGURES.flatMap((f) => [f.name, ...f.aka]).filter((n) => n.length >= 3)
-  for (const line of [...ANGLES, ...WISDOM_POINTS]) {
+  for (const line of [...ANGLES, ...BUSINESS_PRINCIPLES.map((x) => x.name)]) {
     const hit = names.find((n) => line.includes(n))
     assert.ok(!hit, `"${line}" ผูกกับ ${hit}`)
   }
   for (const w of ['สามก๊ก', 'ขงเบ้ง', 'บุญ', 'นรก', 'บาป', 'หลักธรรม']) {
-    assert.ok(!ANGLES.join(' ').includes(w) && !WISDOM_POINTS.join(' ').includes(w), w)
+    assert.ok(!ANGLES.join(' ').includes(w) && !BUSINESS_PRINCIPLES.map((x) => x.name).join(' ').includes(w), w)
   }
 })
 
