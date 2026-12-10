@@ -175,3 +175,20 @@ test('autopilot ไม่สั่งเขียนใหม่เพราะ�
   assert.doesNotMatch(read('pipeline/autopilot.mjs'), /endsWithLesson/)
   assert.doesNotMatch(read('pipeline/lib/prompts.mjs'), /endsWithLesson/)
 })
+
+// ผู้ใช้ (10 ธ.ค. 2026) อ่านบทคลิปแรกบน 24hrs: "ไม่ค่อยเฉียบคม แถมย้อนแย้ง" — ขึ้นราคาสามเท่าแล้วทิ้ง · คำคมกลางเรื่อง · สำเร็จง่าย · ข้อคิดบรรทัดแรกเล่าเรื่องซ้ำ · ใช้ชื่อในตัวอย่าง
+test('BUSINESS_ENDING: ตรวจตรรกะเรื่องก่อนส่ง 5 ข้อ · ข้อคิดบรรทัดแรกต้องคม ไม่เล่าเรื่องซ้ำ', () => {
+  assert.match(BUSINESS_ENDING, /ตรรกะของเรื่อง — ตรวจบทเองก่อนส่ง/)
+  assert.match(BUSINESS_ENDING, /ห้ามโยนการกระทำแล้วทิ้ง/)
+  assert.match(BUSINESS_ENDING, /เหตุและผลเป็นไปได้จริง/)
+  assert.match(BUSINESS_ENDING, /บททดสอบอีกอย่างน้อยหนึ่งครั้ง/)
+  assert.match(BUSINESS_ENDING, /ห้ามตัวละครพูดคำคมสรุปหลักคิด/)
+  assert.match(BUSINESS_ENDING, /บรรทัดแรกคือหลักคิดของเรื่องในประโยคเดียวที่คม/)
+  for (const p of Object.values(PROFILES)) for (const lang of ['th', 'en', 'zh']) assert.match(promptOf(p, lang), /ตรรกะของเรื่อง/)
+})
+
+test('ชื่อตัวละครคิดใหม่ทุกคลิป ไม่ใช้ชื่อในตัวอย่าง', () => {
+  const p = promptOf(PROFILES.trade, 'th')
+  assert.match(p, /ห้ามใช้ เถ้าแก่หลิว ป้าเหมย อาเฮง/)
+  assert.match(BLUEPRINT, /คิดใหม่ทุกคลิป/)
+})
