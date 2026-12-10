@@ -26,6 +26,9 @@ import soundfile as sf
 
 GAP_S = 0.2  # ช่วงเงียบก่อนก้อนท้ายอย่างน้อยเท่านี้ (cap_pauses ย่อช่วงยาวเหลือ 0.3)
 MAX_TAIL_S = 1.2  # ก้อนท้ายยาวกว่านี้ = เป็นวลีจริง ไม่ใช่เสียงเกิน
+# คำมั่วต่อท้ายยาวได้หลายก้อน เช่น "คู่แข่งใหญ่กว่าหกเท่า (เงียบ) พี่ฝาแบร์ (เงียบ) การคาปั่น" 1.6 วิ (คลิปจริง 10 ธ.ค. 2026)
+# → ลองตัดทุกช่องเงียบที่ส่วนหลังจากนั้นยาวไม่เกินเท่านี้ แล้วเลือกจุดที่ตรงบทที่สุด
+MAX_JUNK_S = 2.0
 KEEP_S = 0.12  # เก็บความเงียบหลังคำสุดท้ายไว้เท่านี้ (2_tts ตัดหัวท้ายอีกรอบ)
 # คำสุดท้ายที่ Whisper ได้ยินจบก่อนก้อนท้ายเริ่ม + เผื่อเวลาคลาดของ Whisper เท่านี้ = ก้อนท้ายไม่มีคำ
 WORD_SLACK_S = 0.1
@@ -140,6 +143,31 @@ def tail_cut(wav, sr):
     return span[0] if span else None
 
 
+def tail_candidates(wav, sr):
+    """จุดตัดที่ลอง [(จุดตัด, จุดเริ่มส่วนที่ตัดทิ้ง)] จากท้ายไปหน้า — ทุกช่องเงียบที่ส่วนหลังจากนั้นยาวไม่เกิน MAX_JUNK_S"""
+    runs = speech_runs(wav, sr)
+    if len(runs) < 2:
+        return []
+    end = runs[-1][1]
+    out = []
+    for i in range(len(runs) - 1, 0, -1):
+        if end - runs[i][0] > MAX_JUNK_S:
+            break
+        out.append((runs[i - 1][1], runs[i][0]))
+    return out
+
+
+def pick_cut(e_full, tries):
+    """tries = [(จุดตัด, err, head)] จากท้ายไปหน้า → จุดตัดที่ตรงบทที่สุด (เท่ากัน = ตัดน้อยสุด) · ไม่ดีกว่าไม่ตัด → None"""
+    ok = [t for t in tries if t[2]]
+    if not ok:
+        return None
+    best = min(t[1] for t in ok)
+    if best >= e_full:
+        return None
+    return next(t for t in ok if t[1] == best)
+
+
 def should_trim(e_full, e_head, head, last_word_end, tail_start):
     """ตัดก้อนท้ายไหม — แบบตัดตรงบทกว่า หรือ ตรงเท่ากันแต่ Whisper ไม่ได้ยินคำไหนในก้อนท้ายเลย (เสียงไม่ใช่คำ)"""
     if not head:
@@ -180,18 +208,28 @@ def main():
             continue
         wav, sr = sf.read(str(out), dtype="float32")
         mono = wav.mean(axis=1) if wav.ndim > 1 else wav
-        span = tail_span(mono, sr)
-        if span is None:
+        cands = tail_candidates(mono, sr)
+        if not cands:
             continue
-        cut, tail_start = span
         lang = lang_of(seg["text"])
         ref = norm(seg["text"], lang)
         full, last_word_end = heard(to16k(mono, sr), lang)
-        head, _ = heard(to16k(mono[: int((cut + KEEP_S) * sr)], sr), lang)
-        e_full, e_head = lev(ref, full), lev(ref, head)
+        e_full = lev(ref, full)
+        tries = []
+        for c, start in cands:
+            h, _ = heard(to16k(mono[: int((c + KEEP_S) * sr)], sr), lang)
+            tries.append((c, lev(ref, h), h, start))
+        chosen = pick_cut(e_full, tries)
+        if chosen is None:
+            # ตัดแล้วไม่ตรงบทขึ้น — ยังตัดก้อนสุดท้ายได้ถ้าเป็นเสียงไม่ใช่คำ (เอิ๊ก/อ๊าก) หลังช่องเงียบชัดๆ
+            span = tail_span(mono, sr)
+            last = next((t for t in tries if span and abs(t[0] - span[0]) < 1e-6), None)
+            if last and should_trim(e_full, last[1], last[2], last_word_end, last[3]):
+                chosen = last
+        cut, e_head, head, tail_start = chosen if chosen else tries[0]
         info = {"index": seg.get("index", k), "text": seg["text"], "full": full, "head": head, "err_full": e_full, "err_head": e_head,
                 "tail_start": round(tail_start, 2), "last_word_end": None if last_word_end is None else round(last_word_end, 2)}
-        if should_trim(e_full, e_head, head, last_word_end, tail_start):
+        if chosen:
             seconds = round(len(mono) / sr - (cut + KEEP_S), 2)
             if not dry:
                 n = int((cut + KEEP_S) * sr)
