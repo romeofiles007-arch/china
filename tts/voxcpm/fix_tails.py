@@ -2,11 +2,15 @@
 ตัด "เสียงเกินท้ายประโยค" ของ VoxCPM2 — พูดจบแล้วเงียบ แล้วมีคำต่อท้ายสั้นๆ ที่ไม่อยู่ในบท
   - พูดคำสุดท้ายซ้ำ: "ข้าได้ฟังเสียงของมันเสียที" → "…เสียที (เงียบ) เสียที"
   - คำมั่วต่อท้าย:   "ชาวบ้านต้องทิ้งบ้านเกิด"   → "…บ้านเกิด (เงียบ) เจน"
+  - เสียงไม่ใช่คำ:   "…แต่ไม่มีร้านเปิด" → "…เปิด (เงียบ) เอิ๊ก" (คลิปจริง 10 ธ.ค. 2026 — 2–3 จาก 11 ประโยค ดังเท่าเสียงพูด)
 (พบในคลิปจริง 27 พ.ย. 2026 — 2 จาก 18 ประโยค · เกณฑ์ "ยาวเกิน 1.6 เท่า" ใน synth_voxcpm.py จับไม่ได้ เพราะเกินแค่ ~0.5 วิ)
 
 ดูจากความดังอย่างเดียวแยกไม่ออก: คำท้ายที่ถูกต้องหลังช่องว่าง ("ค่อยๆ | เอียง") ยาวพอๆ กับเสียงเกิน
 → ถอดเสียงสองแบบ: ทั้งประโยค กับ ตัดก้อนเสียงท้ายออก · แบบตัดตรงกับบทมากกว่า = ก้อนนั้นเกิน → ตัดทิ้ง
    แบบตัดทำให้คำในบทหาย (ตรงน้อยลง) = คำจริง → เก็บไว้
+   ตรงเท่ากัน + Whisper ไม่ได้ยินคำไหนในก้อนท้ายเลย = เสียงไม่ใช่คำ (เอิ๊ก/อ๊าก ที่ Whisper ข้ามไป) → ตัดทิ้ง
+ถอดเสียงตามภาษาของบท (มีอักษรไทย = th ไม่มี = en) — บังคับ th กับบทอังกฤษ ถอดออกมาเป็นไทยทับศัพท์
+แล้วแบบตัดดูตรงกว่าเสมอ จนตัดคำจริงทิ้ง ("His cash cushion bought calm when panic hit" เหลือ "His cash cushion")
 
 job (ไฟล์เดียวกับ synth_voxcpm.py): {"segments": [{"text": "...", "out": "x.wav"}]}
 ใช้:  <python ที่มี faster-whisper> tts/voxcpm/fix_tails.py job.json [--dry-run]
@@ -23,7 +27,65 @@ import soundfile as sf
 GAP_S = 0.2  # ช่วงเงียบก่อนก้อนท้ายอย่างน้อยเท่านี้ (cap_pauses ย่อช่วงยาวเหลือ 0.3)
 MAX_TAIL_S = 1.2  # ก้อนท้ายยาวกว่านี้ = เป็นวลีจริง ไม่ใช่เสียงเกิน
 KEEP_S = 0.12  # เก็บความเงียบหลังคำสุดท้ายไว้เท่านี้ (2_tts ตัดหัวท้ายอีกรอบ)
+# คำสุดท้ายที่ Whisper ได้ยินจบก่อนก้อนท้ายเริ่ม + เผื่อเวลาคลาดของ Whisper เท่านี้ = ก้อนท้ายไม่มีคำ
+WORD_SLACK_S = 0.1
 _STRIP = re.compile(r"[\s.…,!?\"'“”‘’()\[\]\-–—:;ๆ]")
+_THAI = re.compile(r"[\u0E00-\u0E7F]")
+
+
+_TH_DIGIT = ["", "หนึ่ง", "สอง", "สาม", "สี่", "ห้า", "หก", "เจ็ด", "แปด", "เก้า"]
+_TH_PLACE = ["", "สิบ", "ร้อย", "พัน", "หมื่น", "แสน"]
+_EN_SMALL = "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split()
+_EN_TENS = "  twenty thirty forty fifty sixty seventy eighty ninety".split(" ")
+
+
+def th_number(n):
+    """จำนวนเต็ม → คำอ่านไทย (20 → ยี่สิบ, 21 → ยี่สิบเอ็ด, 1500000 → หนึ่งล้านห้าแสน)"""
+    if n == 0:
+        return "ศูนย์"
+    if n >= 1_000_000:
+        rest = n % 1_000_000
+        return th_number(n // 1_000_000) + "ล้าน" + (th_number(rest) if rest else "")
+    digits = str(n)[::-1]
+    out = []
+    for place, ch in enumerate(digits):
+        d = int(ch)
+        if d == 0:
+            continue
+        if place == 0 and d == 1 and n > 9:
+            word = "เอ็ด"
+        elif place == 1 and d == 1:
+            word = ""
+        elif place == 1 and d == 2:
+            word = "ยี่"
+        else:
+            word = _TH_DIGIT[d]
+        out.append(word + _TH_PLACE[place])
+    return "".join(reversed(out))
+
+
+def en_number(n):
+    """จำนวนเต็ม → คำอ่านอังกฤษ ไม่มีช่องว่าง (40 → forty, 500 → fivehundred)"""
+    if n < 20:
+        return _EN_SMALL[n]
+    if n < 100:
+        return _EN_TENS[n // 10] + (_EN_SMALL[n % 10] if n % 10 else "")
+    for size, word in ((1_000_000, "million"), (1000, "thousand"), (100, "hundred")):
+        if n >= size:
+            rest = n % size
+            return en_number(n // size) + word + (en_number(rest) if rest else "")
+
+
+def norm(text, lang="th"):
+    """เทียบบทกับที่ Whisper ได้ยิน — ตัดเครื่องหมาย/ช่องว่าง และเขียนตัวเลขเป็นคำ (Whisper เขียน "ตีสี่" เป็น "ตี4" บ้าง ไม่เขียนบ้าง)"""
+    text = re.sub(r"(?<=\d),(?=\d{3})", "", text)
+    spell = th_number if lang == "th" else en_number
+    text = re.sub(r"\d+", lambda m: spell(int(m.group())) if len(m.group()) <= 9 else m.group(), text)
+    return _STRIP.sub("", text).lower()
+
+
+def lang_of(text):
+    return "th" if _THAI.search(text) else "en"
 
 
 def lev(a, b):
@@ -60,8 +122,8 @@ def speech_runs(wav, sr, hop_s=0.02, db=-40.0, join_s=0.12):
     return runs
 
 
-def tail_cut(wav, sr):
-    """จุดตัดที่เป็นไปได้ (วินาที) = ต้นช่วงเงียบก่อนก้อนเสียงสุดท้าย · ไม่มี → None"""
+def tail_span(wav, sr):
+    """(จุดตัด, จุดเริ่มก้อนท้าย) วินาที — จุดตัด = ต้นช่วงเงียบก่อนก้อนเสียงสุดท้าย · ไม่มี → None"""
     runs = speech_runs(wav, sr)
     if len(runs) < 2:
         return None
@@ -69,7 +131,22 @@ def tail_cut(wav, sr):
     tail = runs[-1][1] - runs[-1][0]
     if gap < GAP_S or tail > MAX_TAIL_S:
         return None
-    return runs[-2][1]
+    return runs[-2][1], runs[-1][0]
+
+
+def tail_cut(wav, sr):
+    """จุดตัดที่เป็นไปได้ (วินาที) = ต้นช่วงเงียบก่อนก้อนเสียงสุดท้าย · ไม่มี → None"""
+    span = tail_span(wav, sr)
+    return span[0] if span else None
+
+
+def should_trim(e_full, e_head, head, last_word_end, tail_start):
+    """ตัดก้อนท้ายไหม — แบบตัดตรงบทกว่า หรือ ตรงเท่ากันแต่ Whisper ไม่ได้ยินคำไหนในก้อนท้ายเลย (เสียงไม่ใช่คำ)"""
+    if not head:
+        return False  # เสียงเพี้ยนจน ASR ไม่ได้ยินอะไร — ไม่รู้ว่าตัดแล้วดีขึ้นไหม
+    if e_head < e_full:
+        return True
+    return e_head == e_full and last_word_end is not None and last_word_end <= tail_start + WORD_SLACK_S
 
 
 def to16k(wav, sr):
@@ -89,9 +166,12 @@ def main():
     except Exception:
         model = WhisperModel(job.get("asr_model", "large-v3"), device="cpu", compute_type="int8")
 
-    def heard(audio):
-        parts, _ = model.transcribe(audio, language="th", beam_size=5, vad_filter=False, condition_on_previous_text=False)
-        return _STRIP.sub("", "".join(p.text for p in parts))
+    def heard(audio, lang):
+        """(ข้อความที่ได้ยิน, เวลาจบของคำสุดท้าย)"""
+        parts, _ = model.transcribe(audio, language=lang, beam_size=5, vad_filter=False, condition_on_previous_text=False, word_timestamps=True)
+        parts = list(parts)
+        ends = [w.end for p in parts for w in (p.words or []) if norm(w.word, lang)]
+        return norm("".join(p.text for p in parts), lang), (max(ends) if ends else None)
 
     trimmed = 0
     for k, seg in enumerate(job["segments"]):
@@ -100,16 +180,18 @@ def main():
             continue
         wav, sr = sf.read(str(out), dtype="float32")
         mono = wav.mean(axis=1) if wav.ndim > 1 else wav
-        cut = tail_cut(mono, sr)
-        if cut is None:
+        span = tail_span(mono, sr)
+        if span is None:
             continue
-        ref = _STRIP.sub("", seg["text"])
-        full = heard(to16k(mono, sr))
-        head = heard(to16k(mono[: int((cut + KEEP_S) * sr)], sr))
+        cut, tail_start = span
+        lang = lang_of(seg["text"])
+        ref = norm(seg["text"], lang)
+        full, last_word_end = heard(to16k(mono, sr), lang)
+        head, _ = heard(to16k(mono[: int((cut + KEEP_S) * sr)], sr), lang)
         e_full, e_head = lev(ref, full), lev(ref, head)
-        info = {"index": seg.get("index", k), "text": seg["text"], "full": full, "head": head, "err_full": e_full, "err_head": e_head}
-        # ตัดแล้วตรงบทมากขึ้นจริง และไม่ใช่ถอดเสียงว่าง (เสียงเพี้ยนจน ASR ไม่ได้ยินอะไร)
-        if head and e_head < e_full:
+        info = {"index": seg.get("index", k), "text": seg["text"], "full": full, "head": head, "err_full": e_full, "err_head": e_head,
+                "tail_start": round(tail_start, 2), "last_word_end": None if last_word_end is None else round(last_word_end, 2)}
+        if should_trim(e_full, e_head, head, last_word_end, tail_start):
             seconds = round(len(mono) / sr - (cut + KEEP_S), 2)
             if not dry:
                 n = int((cut + KEEP_S) * sr)
