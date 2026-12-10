@@ -17,6 +17,7 @@ import { mkdirSync, writeFileSync, readFileSync, readdirSync, rmSync, existsSync
 import { hostname } from 'node:os'
 import { join, basename } from 'node:path'
 import { ROOT } from '../pipeline/lib/config.mjs'
+import { cleanReadings, loadReadings, readingsFor, writeJson } from '../pipeline/lib/readings.mjs'
 
 const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`)
@@ -50,6 +51,24 @@ const log = (msg) => {
   } catch {}
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+// คำอ่านที่งานจากทุกโปรแกรมส่งมา สะสมไว้ที่เครื่องพากย์ — ใช้ร่วมกันทุกโปรแกรม (คำอ่านติดโปรแกรม + ที่แก้เองบนเครื่องนี้ด้วย)
+const LEARNED = join(WORK_DIR, 'readings_learned.json')
+function learnReadings(fromJob) {
+  let learned = {}
+  try {
+    learned = cleanReadings(JSON.parse(readFileSync(LEARNED, 'utf8')))
+  } catch {}
+  const incoming = cleanReadings(fromJob)
+  const changed = Object.entries(incoming).some(([w, r]) => learned[w] !== r)
+  if (changed) {
+    learned = { ...learned, ...incoming }
+    try {
+      writeJson(LEARNED, learned)
+    } catch {}
+  }
+  return { ...loadReadings(), ...learned, ...incoming }
+}
 
 // เปิดซ้ำ (login ใหม่ / กดเอง) → ตัวเดียวพอ ไม่แย่งการ์ดจอกัน
 const LOCK = join(WORK_DIR, 'worker.lock')
@@ -117,12 +136,20 @@ async function runJob(root, { job, refWav }) {
   const report = (done) => (reports = reports.then(() => remote(root, ['progress', job.id, done, segments.length]).catch(() => {})))
   try {
     report(0)
-    await synthVoxcpm(segments, { ref, emotion: 'calm', ...job.settings }, (msg) => {
+    // คำอ่านที่ได้จากทุกโปรแกรมสะสมไว้ — คำที่บทของโปรแกรมหนึ่งสอนไว้ ใช้กับอีกโปรแกรมได้ (ของงานนี้ชนะ)
+    const readings = { ...learnReadings(job.readings) }
+    const used = Object.keys(readingsFor(segments.map((s) => s.text).join(' '), readings))
+    if (used.length) log(`  ใช้คำอ่าน: ${used.map((w) => `${w}→${readings[w]}`).join(' · ')}`)
+    const { report: misread = [] } = (await synthVoxcpm(segments, { ref, emotion: 'calm', ...job.settings, readings }, (msg) => {
       if (msg.event === 'segment') report(msg.index + 1)
       if (msg.event === 'error') log(`  ประโยคพัง: ${msg.message}`)
       if (msg.event === 'fixed') log(`  ตัดคำเกินท้าย ประโยค ${msg.index + 1} (${msg.seconds} วิ): "${msg.full}" → "${msg.head}"`)
       if (msg.event === 'fix-skipped') log(`  ${msg.message}`)
-    })
+      if (msg.event === 'retake') log(`  พากย์ใหม่รอบ ${msg.round}: ${msg.pieces.map((p) => `ประโยค ${p.index + 1} "${p.text}" (ได้ยิน "${p.heard}")`).join(' · ')}`)
+      if (msg.event === 'retaken') log(`  ประโยค ${msg.index + 1} ดีขึ้น: "${msg.before}" → "${msg.after}"`)
+      if (msg.event === 'retake-failed') log(`  พากย์ใหม่รอบ ${msg.round} ไม่สำเร็จ (ใช้เสียงเดิม): ${msg.message}`)
+    })) ?? {}
+    if (misread.length) log(`  ยังฟังไม่ตรงบท ${misread.length} ท่อน: ${misread.map((m) => `ประโยค ${m.index + 1} "${m.text}" → "${m.heard}"`).join(' · ')}`)
     await reports
     const files = Object.fromEntries(readdirSync(join(dir, 'out')).filter((f) => /^\d{4}\.wav$/.test(f)).map((f) => [f, readFileSync(join(dir, 'out', f)).toString('base64')]))
     if (Object.keys(files).length < segments.length) throw new Error(`ได้เสียง ${Object.keys(files).length}/${segments.length} ประโยค`)
@@ -131,7 +158,7 @@ async function runJob(root, { job, refWav }) {
     // เลิกได้กรณีเดียว: เครื่องผลิตไม่มีงานนี้แล้ว (ผู้ใช้หยุดคลิป)
     for (let attempt = 1; ; attempt++) {
       try {
-        await remote(root, ['finish', job.id, NAME], JSON.stringify({ files, seconds }))
+        await remote(root, ['finish', job.id, NAME], JSON.stringify({ files, seconds, report: misread }))
         break
       } catch (err) {
         if (/ไม่มีงาน/.test(err.message)) throw err

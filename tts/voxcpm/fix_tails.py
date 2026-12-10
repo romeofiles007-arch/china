@@ -12,9 +12,11 @@
 ถอดเสียงตามภาษาของบท (มีอักษรไทย = th ไม่มี = en) — บังคับ th กับบทอังกฤษ ถอดออกมาเป็นไทยทับศัพท์
 แล้วแบบตัดดูตรงกว่าเสมอ จนตัดคำจริงทิ้ง ("His cash cushion bought calm when panic hit" เหลือ "His cash cushion")
 
-job (ไฟล์เดียวกับ synth_voxcpm.py): {"segments": [{"text": "...", "out": "x.wav"}]}
+job (ไฟล์เดียวกับ synth_voxcpm.py): {"segments": [{"text": "...", "orig": "...", "out": "x.wav"}]}
+  text = ข้อความที่ส่งให้โมเดลพูด (แปลงคำยากเป็นคำอ่านแล้ว) · orig = ตัวสะกดเดิมในบท — Whisper อาจเขียนออกมาแบบไหนก็ได้ เทียบทั้งสอง
 ใช้:  <python ที่มี faster-whisper> tts/voxcpm/fix_tails.py job.json [--dry-run]
 สถานะพิมพ์เป็น JSON ทีละบรรทัด: {"event":"trimmed","index":..,"seconds":..} / {"event":"done","trimmed":n}
+ทุกท่อนได้ {"event":"score","index":..,"err":..,"len":..,"heard":".."} ด้วย — voxcpm.mjs ใช้ตัดสินว่าต้องพากย์ท่อนนั้นใหม่ไหม
 """
 import json
 import re
@@ -89,6 +91,28 @@ def norm(text, lang="th"):
 
 def lang_of(text):
     return "th" if _THAI.search(text) else "en"
+
+
+WILD = ""
+
+
+def lev_masked(a, b):
+    """เหมือน lev แต่ WILD แต่ละตัวใน a แทนอะไรก็ได้ใน b 0–2 ตัว (คำยากที่แทนด้วยคำอ่าน — Whisper เขียนคำบาลีไม่ตรงตัวสะกดไหนเลย)
+    จำกัดความยาวไว้ ไม่งั้นคำมั่วต่อท้ายคำยากจะถูกนับเป็นส่วนของคำยากหมด"""
+    prev = list(range(len(b) + 1))
+    i = 0
+    for ca in a:
+        i += ca != WILD
+        if ca == WILD:
+            cur = [prev[0]]
+            for j in range(1, len(b) + 1):
+                cur.append(min(prev[j], prev[j - 1], prev[j - 2] if j >= 2 else prev[j - 1]))
+        else:
+            cur = [i]
+            for j, cb in enumerate(b, 1):
+                cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
 
 
 def lev(a, b):
@@ -201,6 +225,16 @@ def main():
         ends = [w.end for p in parts for w in (p.words or []) if norm(w.word, lang)]
         return norm("".join(p.text for p in parts), lang), (max(ends) if ends else None)
 
+    def score(k, seg, ref, text):
+        err, size = lev(ref, text), len(ref)
+        if seg.get("masked"):
+            # คำยากที่แทนด้วยคำอ่าน ไม่นับ — ดูเฉพาะคำอื่นในประโยค (คำมั่วแทรก/ท้ายประโยคยังจับได้)
+            masked = norm(seg["masked"], lang_of(seg["text"]))
+            m_err = lev_masked(masked, text)
+            if m_err < err:
+                err, size = m_err, max(1, len(masked.replace(WILD, "")))
+        print(json.dumps({"event": "score", "index": seg.get("index", k), "err": err, "len": size, "heard": text}, ensure_ascii=False), flush=True)
+
     trimmed = 0
     for k, seg in enumerate(job["segments"]):
         out = Path(seg["out"])
@@ -209,12 +243,17 @@ def main():
         wav, sr = sf.read(str(out), dtype="float32")
         mono = wav.mean(axis=1) if wav.ndim > 1 else wav
         cands = tail_candidates(mono, sr)
-        if not cands:
-            continue
         lang = lang_of(seg["text"])
-        ref = norm(seg["text"], lang)
         full, last_word_end = heard(to16k(mono, sr), lang)
+        # เทียบกับข้อความที่ให้พูด หรือตัวสะกดเดิมในบท แล้วแต่แบบไหนตรงกว่า (Whisper เขียน "ปฏิจจสมุปบาท" ไม่ใช่ "ปะติดจะ…")
+        refs = {norm(seg["text"], lang)}
+        if seg.get("orig"):
+            refs.add(norm(seg["orig"], lang))
+        ref = min(refs, key=lambda r: (lev(r, full), -len(r)))
         e_full = lev(ref, full)
+        if not cands:
+            score(k, seg, ref, full)
+            continue
         tries = []
         for c, start in cands:
             h, _ = heard(to16k(mono[: int((c + KEEP_S) * sr)], sr), lang)
@@ -229,6 +268,7 @@ def main():
         cut, e_head, head, tail_start = chosen if chosen else tries[0]
         info = {"index": seg.get("index", k), "text": seg["text"], "full": full, "head": head, "err_full": e_full, "err_head": e_head,
                 "tail_start": round(tail_start, 2), "last_word_end": None if last_word_end is None else round(last_word_end, 2)}
+        score(k, seg, ref, head if chosen else full)
         if chosen:
             seconds = round(len(mono) / sr - (cut + KEEP_S), 2)
             if not dry:
