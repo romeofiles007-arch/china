@@ -1,11 +1,11 @@
-// บทนิทานธุรกิจ — เล่าเรื่องก่อน แล้วปิดด้วยข้อคิดลงมือทำได้ 2–3 บรรทัด (Task 6 ของแผนนิทานธุรกิจ)
+// บทนิทานธุรกิจ — เล่าเรื่องจนจบ ไม่มีประโยคปิดท้าย (Task 6 ของแผนนิทานธุรกิจ)
 //   node --test scripts/test-business-script.mjs
-// ผู้ใช้ (9 ธ.ค. 2026): แต่งนิทานพ่อค้าจีนโบราณ เอาแค่หลักคิดจากตำรา ไม่บอกชื่อตำรา และปิดด้วยข้อคิดสั้นๆ
-// — ยกเลิกกติกา 20 พ.ย. 2026 ที่ห้ามปิดด้วยข้อคิด (STORY_ENDING / endsWithLesson ถูกลบ)
+// ผู้ใช้ (9 ธ.ค. 2026): แต่งนิทานพ่อค้าจีนโบราณ เอาแค่หลักคิดจากตำรา ไม่บอกชื่อตำรา
+// ผู้ใช้ (11 ธ.ค. 2026): "ไม่ต้องมีประโยคปิดท้ายแล้ว มันดูแปลกมาก" — ยกเลิกข้อคิดปิดท้าย 2–3 บรรทัดของ 9 ธ.ค.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { scriptPrompt, BUSINESS_ENDING, BUSINESS_PRINCIPLES, BUSINESS_SITUATIONS, CATEGORIES, tellsAsYou, endsGeneric, reviseLengthPrompt } from '../extension/prompts.js'
+import { scriptPrompt, BUSINESS_ENDING, STORY_CRAFT, BUSINESS_PRINCIPLES, BUSINESS_SITUATIONS, CATEGORIES, tellsAsYou, endsGeneric, endsWithLesson, stripLessonTail, reviseLengthPrompt } from '../extension/prompts.js'
 import { migrateProfile } from '../pipeline/lib/clip_profile.mjs'
 import { BLUEPRINT_MARK } from '../pipeline/lib/prompts.mjs'
 import { trimForWebWriter } from '../pipeline/lib/gemini_text.mjs'
@@ -35,11 +35,12 @@ const promptOf = (profile, language, extra = {}) => {
 }
 
 for (const [name, profile] of Object.entries(PROFILES)) {
-  test(`prompt บท (${name}): มีข้อคิดปิดท้าย ไม่มีสไตล์จีนเดิม ไม่มีชื่อหนังสือ`, () => {
+  test(`prompt บท (${name}): มีกฎจบที่เรื่อง ไม่มีสไตล์จีนเดิม ไม่มีชื่อหนังสือ`, () => {
     for (const language of ['th', 'en', 'zh']) {
       for (const mood of ['off', 'happy']) {
         const p = promptOf({ ...profile, mood }, language)
-        assert.ok(p.includes(BUSINESS_ENDING), `${language}: ต้องมีกฎตอนจบแบบข้อคิด`)
+        assert.ok(p.includes(BUSINESS_ENDING), `${language}: ต้องมีกฎตอนจบ`)
+        assert.doesNotMatch(p, /ปิดด้วยข้อคิด 2–3 บรรทัด|ข้อคิดปิดท้ายพูดถึงหลักนี้|ใช้ "คุณ" ได้เฉพาะในข้อคิด|closing takeaway/)
         assert.doesNotMatch(p, OLD_STYLE)
         assert.doesNotMatch(p, BOOK_NAMES)
         assert.match(p, /หลักธุรกิจแกนของคลิปนี้/)
@@ -66,25 +67,23 @@ test('prompt บท: หมวดธุรกิจใช้สไตล์น�
   assert.match(promptOf(null, 'th'), /สไตล์บท — นิทานธุรกิจจีนโบราณ/)
 })
 
-test('prompt บท: บุรุษที่ 3 ยกเว้นช่วงข้อคิดปิดท้าย', () => {
-  assert.match(promptOf(PROFILES.trade, 'th'), /"คุณ" ได้เฉพาะ[^\n]*ข้อคิดปิดท้าย/)
-  assert.match(promptOf(PROFILES.trade, 'en'), /"you" only[^\n]*closing takeaway/)
-  assert.match(promptOf(PROFILES.trade, 'zh'), /"你" ได้เฉพาะ[^\n]*ข้อคิดปิดท้าย/)
+test('prompt บท: บุรุษที่ 3 ห้ามหันมาพูดกับคนดู (ไม่มีช่วงข้อคิดแล้ว)', () => {
+  assert.match(promptOf(PROFILES.trade, 'th'), /ห้ามหันมาพูดกับคนดู/)
+  assert.match(promptOf(PROFILES.trade, 'en'), /never address the viewer/)
+  assert.match(promptOf(PROFILES.trade, 'zh'), /ห้ามหันมาพูดกับคนดู/)
 })
 
-test('กฎตอนจบ: ข้อคิด 2–3 บรรทัด ลงมือทำได้ ห้ามชื่อหนังสือ', () => {
-  assert.match(BUSINESS_ENDING, /2–3 บรรทัด/)
-  assert.match(BUSINESS_ENDING, /ลงมือทำได้/)
+test('กฎตอนจบ: จบที่เหตุการณ์ในเรื่อง ไม่มีข้อคิด ไม่พูดกับคนดู · ห้ามชื่อหนังสือ · ห้ามแนะนำการลงทุน', () => {
+  assert.match(BUSINESS_ENDING, /ไม่มีประโยคปิดท้าย/)
+  assert.match(BUSINESS_ENDING, /บรรทัดสุดท้ายของบทต้องเป็นเหตุการณ์หรือภาพในเรื่อง/)
+  assert.match(BUSINESS_ENDING, /ห้ามหันมาพูดกับคนดู/)
+  assert.match(BUSINESS_ENDING, /สัปดาห์นี้ลอง/) // ตัวอย่างที่ห้าม จากบทจริง 11 ธ.ค.
+  assert.doesNotMatch(BUSINESS_ENDING, /2–3 บรรทัด|ลงมือทำได้|ตัวอย่างที่ดี/)
   assert.match(BUSINESS_ENDING, /ห้ามเอ่ยชื่อหนังสือหรือผู้เขียน/)
   assert.doesNotMatch(BUSINESS_ENDING, BOOK_NAMES)
-})
-
-test('กฎตอนจบ: มีตัวอย่างดี/ห้าม ห้ามยาวกว่าเรื่อง ห้ามแนะนำการลงทุนเจาะจง', () => {
-  assert.match(BUSINESS_ENDING, /ความพยายามอยู่ที่ไหน/) // ตัวอย่างข้อคิดลอยๆ ที่ห้าม
-  assert.match(BUSINESS_ENDING, /ถ้าคุณ/) // ตัวอย่างข้อคิดที่ดี
-  assert.match(BUSINESS_ENDING, /ห้ามยาวกว่าเรื่อง/)
   for (const re of [/หุ้น/, /คริปโต/, /ผลตอบแทน/, /กู้/]) assert.match(BUSINESS_ENDING, re)
-  assert.match(BUSINESS_ENDING, /เหนือกติกาบุรุษที่ 3/)
+  // ไม่มีตัวอย่างประโยคปิดให้ลอก (ดู story-scripts-need-tension)
+  assert.doesNotMatch(BUSINESS_ENDING, /ตัวอย่าง(ที่ดี)?[^\n]*เป็นแค่แนว/)
 })
 
 test('tellsAsYou ไม่นับ 5 บรรทัดท้าย (ข้อคิด 3 + ชวนคุย 2)', () => {
@@ -98,20 +97,45 @@ test('tellsAsYou ไม่นับ 5 บรรทัดท้าย (ข้อ�
   assert.equal(tellsAsYou([...youStory, ...tail].join('\n')), true)
 })
 
-test('endsGeneric ไม่จับข้อคิดปกติที่ขึ้นต้น "ถ้าคุณ…" / "ลองดู…" แต่ยังจับ "บางครั้ง…"', () => {
+test('endsGeneric ยังจับ "บางครั้ง…" ท้ายบท', () => {
   const story = 'เถ้าแก่หลิวรินชาถ้วยสุดท้าย\nเช้าวันต่อมา ลูกค้าต่อคิวยาวถึงท่าเรือ'
-  assert.equal(endsGeneric(`${story}\nชาฟรีถ้วยเดียว ซื้อลูกค้าประจำได้ทั้งตลาด\nถ้าคุณขายของออนไลน์\nลองดูว่าลูกค้าคนไหนหายไปสามเดือน`), false)
-  assert.equal(endsGeneric(`${story}\nลองดูว่าของชิ้นไหนในร้านคุณ ให้ลูกค้าลองฟรีได้\nแล้วเริ่มพรุ่งนี้เช้า`), false)
   assert.equal(endsGeneric(`${story}\nบางครั้ง... การให้ก็คือการได้`), true)
+  assert.equal(endsGeneric(`${story}\nเงินในลิ้นชักกลับมาเต็มอีกครั้ง`), false)
 })
 
-test('endsGeneric ดู 5 บรรทัดท้าย (ข้อคิด 3 + ชวนคุย 2) · "บางที…" ที่ลงมือทำได้ไม่นับ', () => {
-  const story = 'เถ้าแก่หลิวรินชาถ้วยสุดท้าย\nเช้าวันต่อมา ลูกค้าต่อคิวยาวถึงท่าเรือ\nเงินในลิ้นชักกลับมาเต็ม'
-  const engage = 'ถ้าเป็นคุณ จะแจกก่อนไหม?\nเล่าให้ฟังในคอมเมนต์หน่อย'
-  // คำเปิดลอยๆ อยู่บรรทัดแรกของข้อคิด 3 บรรทัด ตามด้วยชวนคุย 2 บรรทัด — ต้องจับได้
-  assert.equal(endsGeneric(`${story}\nบางครั้ง... การให้ก็คือการได้\nลองเปิดดูรายชื่อลูกค้าเก่า\nแล้วทักเขาก่อนวันนี้\n${engage}`), true)
-  // "บางที…" ที่บอกสิ่งที่ทำได้จริง ไม่ใช่คำปิดลอยๆ
-  assert.equal(endsGeneric(`${story}\nบางทีร้านคุณก็ต้องการแค่ของให้ลองฟรีสักชิ้น\nลองเลือกมาหนึ่งอย่าง\nแล้วเริ่มพรุ่งนี้เช้า\n${engage}`), false)
+// บทจริงบน 24hrs (11 ธ.ค. 2026) — สองบรรทัดท้ายคือข้อคิดที่ผู้ใช้บอกว่า "ดูแปลกมาก"
+const REAL_STORY = `หมึกหกท่วมโต๊ะ... พู่กันพังหมด
+สวี่เหลาด้ามสั้น... ลองจับจนพอดี
+
+สัปดาห์ต่อมา... สั่งทำยี่สิบสี่ด้าม
+ฝนตกนอกร้าน... ข้างในอบอุ่นคึกคัก
+ด้ามสั้นไม่หรู... แต่ส่งใจถึงบ้าน`
+const REAL_TAIL = `
+
+ฟังคนซื้อเล่าก่อน... คุณจะเห็นความต้องการจริง
+สัปดาห์นี้ลองถามลูกค้า... ว่าติดขัดตรงไหนก่อนขาย`
+
+test('endsWithLesson: จับข้อคิด/คำแนะนำถึงคนดูท้ายบท ไม่จับเนื้อเรื่อง', () => {
+  assert.equal(endsWithLesson(REAL_STORY + REAL_TAIL), true)
+  assert.equal(endsWithLesson(REAL_STORY), false) // "ลองจับจนพอดี" กลางเรื่องไม่นับ
+  for (const tail of ['วันนี้ลองถามลูกค้าว่า... เขาติดขัดเรื่องอะไร', 'ลองมองหาคนที่ยังไม่มีใครดูแล แล้วเริ่มทำสิ่งเล็กๆ ให้เขาวันนี้', 'แล้วรักษามาตรฐานเดิม... กับลูกค้าหนึ่งรายที่คุณหวงที่สุด', 'เรื่องนี้สอนเราว่า... ฟังก่อนขาย']) {
+    assert.equal(endsWithLesson(`${REAL_STORY}\n${tail}`), true, tail)
+  }
+  assert.equal(endsWithLesson(`${REAL_STORY}\nเขารักษาคุณภาพไว้ได้ทุกด้าม`), false) // คุณภาพ ไม่ใช่ "คุณ"
+  assert.equal(endsWithLesson(`${REAL_STORY}\nถ้าเป็นคุณ จะฟังลูกค้าก่อนไหม?`), false) // ชวนคุย (เปิดไว้) ไม่นับ
+  // โหมดผู้เล่าเรื่องใช้ "คุณ" ได้ แต่ยังห้ามชวนไปลองทำ
+  assert.equal(endsWithLesson(`${REAL_STORY}\nผมว่าคุณก็คงเห็นภาพแล้ว`, { self: true }), false)
+  assert.equal(endsWithLesson(`${REAL_STORY}\nสัปดาห์นี้ลองถามลูกค้าดูครับ`, { self: true }), true)
+  // บรรทัด "คำอ่าน:" ท้ายบทไม่ใช่ narration
+  assert.equal(endsWithLesson(`${REAL_STORY}${REAL_TAIL}\n\nคำอ่าน:\nสวี่ = สฺวี่`), true)
+  assert.equal(endsWithLesson(`${REAL_STORY}\n\nคำอ่าน:\nสวี่ = สฺวี่`), false)
+})
+
+test('stripLessonTail: ตัดบรรทัดข้อคิดท้ายบท เก็บเรื่อง คำอ่าน และชวนคุย', () => {
+  assert.equal(stripLessonTail(REAL_STORY + REAL_TAIL), `${REAL_STORY}\n`)
+  assert.equal(stripLessonTail(`${REAL_STORY}${REAL_TAIL}\n\nคำอ่าน:\nสวี่ = สฺวี่`), `${REAL_STORY}\n\nคำอ่าน:\nสวี่ = สฺวี่`)
+  assert.equal(stripLessonTail(`${REAL_STORY}${REAL_TAIL}\nถ้าเป็นคุณ จะฟังก่อนไหม?`), `${REAL_STORY}\n\nถ้าเป็นคุณ จะฟังก่อนไหม?\n`)
+  assert.equal(stripLessonTail(REAL_STORY), REAL_STORY)
 })
 
 test('Blueprint V7: ป้ายรุ่น หัวข้อที่ตัวตัด Gemini ใช้ ขนาด', () => {
@@ -125,7 +149,7 @@ test('Blueprint V7: ป้ายรุ่น หัวข้อที่ตั�
   assert.match(BLUEPRINT, /ไม่มีเลือด|ห้ามเลือด/)
 })
 
-test('Blueprint V7: กฎหมวด 1–3 ตรงกับชื่อหมวดใน prompts.js · กฎลิขสิทธิ์ตำรา · กฎการเงิน · STAGE 2 ปิดด้วยข้อคิด', () => {
+test('Blueprint V7: กฎหมวด 1–3 ตรงกับชื่อหมวดใน prompts.js · กฎลิขสิทธิ์ตำรา · กฎการเงิน · STAGE 2 จบที่เรื่อง', () => {
   for (const c of CATEGORIES.filter((x) => !x.exclusive)) {
     const n = c.name.match(/\d/)[0]
     assert.ok(BLUEPRINT.includes(c.name), `ต้องมีชื่อหมวด ${c.name}`)
@@ -137,7 +161,8 @@ test('Blueprint V7: กฎหมวด 1–3 ตรงกับชื่อห�
   assert.match(BLUEPRINT, /ไม่ชวนกู้/)
   const stage2 = BLUEPRINT.slice(BLUEPRINT.indexOf('### STAGE 2'), BLUEPRINT.indexOf('## 3. OUTPUT'))
   assert.match(stage2, /ตอนจบของบท/)
-  assert.match(stage2, /ข้อคิด 2–3 บรรทัด/)
+  assert.match(stage2, /จบที่เรื่อง ไม่มีประโยคปิดท้าย/)
+  assert.doesNotMatch(BLUEPRINT, /ข้อคิด 2–3 บรรทัด|ปิดด้วยข้อคิด|Takeaway/)
   assert.doesNotMatch(BLUEPRINT, /ไม่สรุปบทเรียน|ไม่บอกวิธีเอาไปใช้|ไม่โยงชีวิตคนยุคนี้/)
   // ภาพ: ฉาก/พร็อพการค้า
   for (const prop of ['ลูกคิด', 'ตาชั่ง', 'อีแปะ', 'ถุงเงิน', 'ป้ายร้าน', 'ท่าเรือ', 'โรงเตี๊ยม']) assert.ok(BLUEPRINT.includes(prop), prop)
@@ -151,12 +176,10 @@ test('prompt บททุกหมวดหลังตัดสำหรับ 
   }
 })
 
-test('BUSINESS_ENDING: โหมดผู้เล่าเรื่องใช้ ผม/คุณ ตลอด · ตัวอย่างเป็นแค่แนว คละหมวด · ไม่อ้าง Blueprint เก่า', () => {
-  assert.match(BUSINESS_ENDING, /โหมดผู้เล่าเรื่อง[^\n]*"ผม"[^\n]*"คุณ"[^\n]*ตลอดทั้งบท/)
-  assert.match(BUSINESS_ENDING, /ตัวอย่าง[^\n]*เป็นแค่แนว[^\n]*หลัก[^\n]*คนดู/)
-  assert.match(BUSINESS_ENDING, /ออม|เงินเก็บ/) // ตัวอย่างหมวดเงิน
-  assert.match(BUSINESS_ENDING, /นิสัย|ทุกเช้า/) // ตัวอย่างหมวดวิธีคิด
+test('BUSINESS_ENDING: โหมดผู้เล่าเรื่องใช้ ผม/คุณ ระหว่างเล่าได้ แต่ตอนจบห้ามข้อคิด · ไม่อ้าง Blueprint เก่า', () => {
+  assert.match(BUSINESS_ENDING, /โหมดผู้เล่าเรื่อง[^\n]*"ผม\/คุณ"[^\n]*ตอนจบก็ห้ามสรุปข้อคิด/)
   assert.doesNotMatch(BUSINESS_ENDING, /ข้อความเก่าใน Blueprint/)
+  assert.doesNotMatch(promptOf(PROFILES.self, 'th'), /แล้วปิดด้วยข้อคิด|ลองดูว่าในร้านของคุณ/)
 })
 
 test('BUSINESS_STYLE ไม่ยกเรื่องของหนังสือเล่มใดเป็นตัวอย่างห้าม', () => {
@@ -171,19 +194,26 @@ test('ปรับความยาว: หัวคำสั่งเป็น
   assert.match(p, /นิทานธุรกิจ/)
 })
 
-test('autopilot ไม่สั่งเขียนใหม่เพราะมีข้อคิดแล้ว', () => {
-  assert.doesNotMatch(read('pipeline/autopilot.mjs'), /endsWithLesson/)
-  assert.doesNotMatch(read('pipeline/lib/prompts.mjs'), /endsWithLesson/)
+test('autopilot ขอเขียนใหม่เมื่อบทปิดด้วยข้อคิด · รอบสุดท้ายตัดข้อคิดทิ้ง', () => {
+  const ap = read('pipeline/autopilot.mjs')
+  assert.match(ap, /endsWithLesson\(text, \{ self: selfMode \}\)/)
+  assert.match(ap, /text = stripLessonTail\(text, \{ self: selfMode \}\)/)
+  assert.match(read('pipeline/lib/prompts.mjs'), /endsWithLesson, stripLessonTail/)
 })
 
-// ผู้ใช้ (10 ธ.ค. 2026) อ่านบทคลิปแรกบน 24hrs: "ไม่ค่อยเฉียบคม แถมย้อนแย้ง" — ขึ้นราคาสามเท่าแล้วทิ้ง · คำคมกลางเรื่อง · สำเร็จง่าย · ข้อคิดบรรทัดแรกเล่าเรื่องซ้ำ · ใช้ชื่อในตัวอย่าง
-test('BUSINESS_ENDING: ตรวจตรรกะเรื่องก่อนส่ง 5 ข้อ · ข้อคิดบรรทัดแรกต้องคม ไม่เล่าเรื่องซ้ำ', () => {
+test('STORY_CRAFT/ปรับความยาว ไม่สั่งข้อคิดปิดท้ายแล้ว', () => {
+  assert.doesNotMatch(STORY_CRAFT, /ข้อคิดปิดท้าย/)
+  assert.doesNotMatch(reviseLengthPrompt('th', { minutes: 2, target: 1 }), /ข้อคิดปิดท้าย/)
+  assert.doesNotMatch(reviseLengthPrompt('th', { minutes: 0.5, target: 1 }), /ข้อคิดปิดท้ายคงไว้/)
+})
+
+// ผู้ใช้ (10 ธ.ค. 2026) อ่านบทคลิปแรกบน 24hrs: "ไม่ค่อยเฉียบคม แถมย้อนแย้ง" — ขึ้นราคาสามเท่าแล้วทิ้ง · คำคมกลางเรื่อง · สำเร็จง่าย · ใช้ชื่อในตัวอย่าง
+test('BUSINESS_ENDING: ตรวจตรรกะเรื่องก่อนส่ง 5 ข้อ', () => {
   assert.match(BUSINESS_ENDING, /ตรรกะของเรื่อง — ตรวจบทเองก่อนส่ง/)
   assert.match(BUSINESS_ENDING, /ห้ามโยนการกระทำแล้วทิ้ง/)
   assert.match(BUSINESS_ENDING, /เหตุและผลเป็นไปได้จริง/)
   assert.match(BUSINESS_ENDING, /บททดสอบอีกอย่างน้อยหนึ่งครั้ง/)
   assert.match(BUSINESS_ENDING, /ห้ามตัวละครพูดคำคมสรุปหลักคิด/)
-  assert.match(BUSINESS_ENDING, /บรรทัดแรกคือหลักคิดของเรื่องในประโยคเดียวที่คม/)
   for (const p of Object.values(PROFILES)) for (const lang of ['th', 'en', 'zh']) assert.match(promptOf(p, lang), /ตรรกะของเรื่อง/)
 })
 

@@ -11,7 +11,7 @@ import { plannedPage } from './posting.mjs'
 
 import * as shared from '../../extension/prompts.js'
 
-export const { cleanScript, parseTopics, GENRES, opensWithHaveYouEver, endsGeneric, tellsAsYou } = shared
+export const { cleanScript, parseTopics, GENRES, opensWithHaveYouEver, endsGeneric, endsWithLesson, stripLessonTail, tellsAsYou } = shared
 
 /** Blueprint คือแหล่งความจริงเดียวของกติกาทั้งหมด — ส่งไปทั้งฉบับทุกครั้ง ไม่สรุปย่อ */
 export const BLUEPRINT_MARK = 'V7 นิทานธุรกิจจีนโบราณ'

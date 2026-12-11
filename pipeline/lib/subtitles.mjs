@@ -6,7 +6,8 @@
  * ภาษาไทยไม่มีช่องว่างระหว่างคำ libass ตัดบรรทัดเองไม่ได้ → ตัดคำด้วย Intl.Segmenter แล้วขึ้นบรรทัดเอง
  *
  * แบบ Active (คาราโอเกะ): ตัวหนาขอบดำ ไม่มีกล่อง คำที่กำลังพูดเปลี่ยนสีทีละคำ + เด้งตอนขึ้นจอ
- * เวลาของแต่ละคำประมาณจากความยาวคำในประโยค (TTS พูดสม่ำเสมอ) — ไม่ต้องถอดเสียงซ้ำ
+ * เวลาของคำ: มีเวลาจริงของวลี (entry.phrases จาก phrase_timing.mjs — หาจากช่วงหยุดตรง "..." ในไฟล์เสียง) → แบ่งในวลีตามความยาวคำ
+ * ไม่มี (เสียงนำเข้า/ไฟล์รายประโยคหาย) → ประมาณจากความยาวคำทั้งประโยคแบบเดิม
  *
  * แบบไล่สี (fill): ตัวใหญ่บรรทัดเดียว คำที่พูดไปแล้วกลายเป็นสีส้มไล่เฉดทีละคำ คำที่ยังไม่พูดเป็นสีขาว ขอบเข้มหนา
  * (ผู้ใช้ส่งภาพตัวอย่าง 10 ธ.ค. 2026) — libass ไล่เฉดสีในตัวอักษรไม่ได้ → วาดซ้อน 3 ชั้น แต่ละชั้นตัด (\clip) เป็นแถบ
@@ -153,6 +154,60 @@ const holdEnd = (entries, i) => {
 const wordWeight = (seg) => Math.max(1, width(seg.replace(/[^\p{L}\p{N}]/gu, '')))
 
 /**
+ * ตัวนับวลีของคำ — "..." (Intl.Segmenter ตัดเป็น "." ทีละตัว) หรือ "…" = ขึ้นวลีใหม่ ตรงกับ phrasesOf() ที่ใช้หาเวลาจริง
+ * เรียก mark(segment) กับทุก segment ตามลำดับ · คืนเลขวลีของคำที่เพิ่งเจอ
+ */
+function phraseCounter() {
+  let phrase = 0
+  let dots = 0
+  let seenWord = false
+  return (segment, isWord) => {
+    if (segment === '…' || /^\.{2,}$/.test(segment)) dots = 2
+    else if (segment === '.') dots++
+    else if (!segment.trim()) {
+      // ช่องว่างหลัง "..." ไม่ล้างตัวนับ
+    } else if (isWord) {
+      if (dots >= 2 && seenWord) phrase++
+      dots = 0
+      seenWord = true
+    } else dots = 0
+    return phrase
+  }
+}
+
+/**
+ * เวลาเริ่ม/จบของแต่ละคำ (w.start, w.end) — words มี { w: น้ำหนักเสียง, pause, phrase }
+ * entry.phrases ครบทุกวลี → แต่ละวลีแบ่งช่วงเสียงจริงของตัวเองตามน้ำหนักคำ (ช่วงหยุดระหว่างวลีไม่มีคำไหนไล่สี)
+ * ไม่ครบ → แบ่งทั้งประโยค (น้ำหนักคำ + ช่วงหยุดที่ "...") แบบเดิม
+ */
+export function timeWords(words, e) {
+  const count = words.length ? Math.max(...words.map((w) => w.phrase ?? 0)) + 1 : 0
+  if (count && Array.isArray(e.phrases) && e.phrases.length === count && e.phrases.every((p) => p.end > p.start)) {
+    for (let k = 0; k < count; k++) {
+      const ws = words.filter((w) => (w.phrase ?? 0) === k)
+      const { start, end } = e.phrases[k]
+      const total = ws.reduce((n, w) => n + w.w, 0)
+      let t = start
+      for (const w of ws) {
+        w.start = t
+        t += (end - start) * (total ? w.w / total : 1 / ws.length)
+        w.end = t
+      }
+    }
+    return true
+  }
+  const totalW = words.reduce((n, w) => n + w.w + w.pause, 0) || 1
+  const speak = Math.max(0.3, e.end - e.start)
+  let t = e.start
+  for (const w of words) {
+    w.start = t
+    t += speak * ((w.w + w.pause) / totalW)
+    w.end = t
+  }
+  return false
+}
+
+/**
  * ซับแบบ Active — แต่ละคำเป็นหนึ่ง event ที่แสดงทั้งหน้าจอเดิม แต่ระบายสีเฉพาะคำที่กำลังพูด
  * ขึ้นหน้าใหม่ = เด้งจาก 80% → 100% ใน 0.12 วิ
  */
@@ -189,19 +244,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for (let p = 0; p < lines.length; p += 2) pages.push(lines.slice(p, p + 2))
     // คำทั้งประโยค (พร้อมบรรทัดและหน้าที่อยู่) — แบ่งเวลาพูดตามน้ำหนักคำ
     const words = []
+    const phraseOf = phraseCounter()
     pages.forEach((pg, p) => pg.forEach((line, l) => {
       for (const { segment, isWordLike } of segmenter.segment(line)) {
         // เฉพาะคำที่อ่านออกเสียงได้ไฮไลต์ · จุด/... เป็นช่วงหยุด ให้คำก่อนหน้าค้างสีไว้
-        words.push({ page: p, line: l, text: segment, w: isWordLike ? wordWeight(segment) : 0, pause: /[.…]/.test(segment) ? 1 : 0 })
+        words.push({ page: p, line: l, text: segment, w: isWordLike ? wordWeight(segment) : 0, pause: /[.…]/.test(segment) ? 1 : 0, phrase: phraseOf(segment, isWordLike) })
       }
     }))
-    const totalW = words.reduce((n, w) => n + w.w + w.pause, 0) || 1
-    const speak = Math.max(0.3, e.end - e.start)
-    let t = e.start
-    for (const w of words) {
-      w.start = t
-      t += speak * ((w.w + w.pause) / totalW)
-    }
+    timeWords(words, e)
     pages.forEach((pg, p) => {
       const pageWords = words.filter((w) => w.page === p)
       const spoken = pageWords.filter((w) => w.w > 0)
@@ -224,6 +274,43 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     })
   })
   return header + events.join('\n') + '\n'
+}
+
+const lineWidth = (ws) => ws.reduce((n, w) => n + width(w.text), 0)
+
+/**
+ * แบ่งคำเป็นบรรทัดของซับไล่สี — ผู้ใช้ (11 ธ.ค. 2026): ซับไม่ตรงกับเสียง ดูแล้วงง
+ * เดิมแบ่งตามความยาวล้วน จอจึงโชว์ท้ายวลีหนึ่งต่อหัววลีถัดไป ("ใหม่ เงิน") ข้ามช่วงหยุดของเสียง
+ * ตอนนี้: ขึ้นจอใหม่ทุกจุด "..." เสมอ (1 จอ = 1 วลีที่พูดรวด) · วลียาวเกินจอค่อยแบ่งเป็นท่อนยาวใกล้กัน
+ * วลียาวไม่เกิน maxChars + 5 อยู่จอเดียว (บีบแนวนอนเล็กน้อยด้วย \fscx ตอนวาด)
+ */
+export function fillLines(words, maxChars) {
+  const lines = []
+  const phrases = [...new Set(words.map((w) => w.phrase ?? 0))]
+  for (const k of phrases) {
+    const ws = words.filter((w) => (w.phrase ?? 0) === k)
+    const total = lineWidth(ws)
+    const pieces = total <= maxChars + 5 ? 1 : Math.ceil(total / (maxChars + 1))
+    const target = total / pieces
+    const first = lines.length
+    lines.push([])
+    let cur = 0
+    for (const w of ws) {
+      // วลียาว: ขึ้นบรรทัดใหม่เมื่อยาวเกินเป้า หรือเจอช่องว่างในบท (จบช่วงคำ) หลังได้ความยาวพอสมควรแล้ว
+      const prev = lines.at(-1).at(-1)
+      if (pieces > 1 && cur > 0 && (cur + width(w.text) > target + 1.5 || (prev?.space && cur >= target * 0.6))) {
+        lines.push([])
+        cur = 0
+      }
+      lines.at(-1).push(w)
+      cur += width(w.text)
+    }
+    // ท่อนท้ายของวลีสั้นมาก → รวมกับท่อนก่อน (ในวลีเดียวกันเท่านั้น)
+    if (lines.length - first > 1 && lineWidth(lines.at(-1)) < target * 0.4 && lineWidth(lines.at(-2)) + lineWidth(lines.at(-1)) <= maxChars + 5) {
+      lines.splice(-2, 2, [...lines.at(-2), ...lines.at(-1)])
+    }
+  }
+  return lines.filter((l) => l.length)
 }
 
 /**
@@ -274,9 +361,11 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     for (const w of hard) for (let k = flat.indexOf(w); k >= 0; k = flat.indexOf(w, k + w.length)) spans.push([k, k + w.length])
     // คำที่แสดง — จุด/... ไม่แสดง (แบบในภาพตัวอย่าง) แต่เป็นช่วงหยุด ให้สีค้างที่คำก่อนหน้า · ช่องว่างเก็บไว้เป็นช่องว่างในบรรทัด
     const words = []
+    const phraseOf = phraseCounter()
     for (const { segment, index, isWordLike } of segmenter.segment(flat)) {
       const bare = segment.trim()
       const prev = words.at(-1)
+      const phrase = phraseOf(segment, isWordLike || (!!bare && !/^[.…,]+$/.test(bare)))
       if (bare && prev && !prev.space && !prev.pause && spans.some(([a, b]) => index > a && index < b && prev.index >= a)) {
         prev.text += bare
         prev.w += wordWeight(bare)
@@ -289,43 +378,19 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         }
         continue
       }
-      words.push({ text: bare, index, w: isWordLike ? wordWeight(bare) : 0.5, pause: 0, space: false })
+      words.push({ text: bare, index, w: isWordLike ? wordWeight(bare) : 0.5, pause: 0, space: false, phrase })
     }
     if (!words.length) return
-    // แบ่งบรรทัดจากคำ ให้ยาวใกล้กันทุกบรรทัด (ไม่นับจุดที่ไม่แสดง) · บรรทัดท้ายสั้นมากรวมกับบรรทัดก่อน
-    const total = words.reduce((n, w) => n + width(w.text), 0)
-    const target = total / Math.max(1, Math.ceil(total / maxChars))
-    const lines = [[]]
-    let cur = 0
-    for (const w of words) {
-      // ขึ้นบรรทัดใหม่เมื่อยาวเกินเป้า หรือเจอช่องว่างในบท (จบวลี) หลังได้ความยาวพอสมควรแล้ว
-      const prev = lines.at(-1).at(-1)
-      if (cur > 0 && (cur + width(w.text) > target + 1.5 || (prev?.space && cur >= target * 0.6))) {
-        lines.push([])
-        cur = 0
-      }
-      lines.at(-1).push(w)
-      cur += width(w.text)
-    }
-    const lineWidth = (ws) => ws.reduce((n, w) => n + width(w.text), 0)
-    if (lines.length > 1 && lineWidth(lines.at(-1)) < target * 0.4 && lineWidth(lines.at(-2)) + lineWidth(lines.at(-1)) <= maxChars + 3) {
-      lines.splice(-2, 2, [...lines.at(-2), ...lines.at(-1)])
-    }
-    // เวลาพูดแบ่งตามน้ำหนักคำ (เหมือนแบบ Active) — เวลาหยุดหลังคำนับรวมในคำนั้น
-    const totalW = words.reduce((n, w) => n + w.w + w.pause, 0) || 1
-    const speak = Math.max(0.3, e.end - e.start)
-    let t = e.start
-    for (const w of words) {
-      w.start = t
-      t += speak * ((w.w + w.pause) / totalW)
-      w.end = t
-    }
+    const lines = fillLines(words, maxChars)
+    timeWords(words, e)
     lines.forEach((shown, l) => {
-      const from = shown[0].start
+      const from = l === 0 ? Math.min(shown[0].start, e.start + 0.05) : shown[0].start
       const to = l === lines.length - 1 ? end : lines[l + 1][0].start
       if (to - from < 0.01) return
       // \kf = เวลาไล่สีของคำ (หน่วย 1/100 วิ) นับต่อกันจากเวลาเริ่มของบรรทัด
-      const body = shown.map((w, k) => `{\\kf${Math.max(0, Math.round((w.end - w.start) * 100))}}${escapeAss(w.text)}${w.space && k < shown.length - 1 ? ' ' : ''}`).join('')
+      // ขึ้นจอก่อนเริ่มพูด (เงียบหัวประโยค) → หน่วงการไล่สีไว้จนถึงคำแรก ด้วย \k ว่างนำหน้า
+      const lead = Math.round((shown[0].start - from) * 100)
+      const body = (lead > 0 ? `{\\k${lead}}` : '') + shown.map((w, k) => `{\\kf${Math.max(0, Math.round((w.end - w.start) * 100))}}${escapeAss(w.text)}${w.space && k < shown.length - 1 ? ' ' : ''}`).join('')
       // คำเดียวยาวเกินจอ (ชื่อบาลียาวๆ) → บีบแนวนอน ไม่บีบแนวตั้ง แถบสีไล่เฉดจะได้ตรงตัวอักษร
       const sx = Math.min(100, Math.round(((maxChars + 3) / lineWidth(shown)) * 100))
       const at = `\\an2\\pos(${Math.round(W / 2)},${base})`

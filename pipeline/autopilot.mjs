@@ -21,7 +21,7 @@ import { join, dirname, basename } from 'node:path'
 import { loadConfig, projectDir, slugify, ROOT } from './lib/config.mjs'
 import { bgmFor, bgmMode, bgmDb } from './lib/bgm.mjs'
 import { requireBridge, runJob } from './lib/bridge.mjs'
-import { scriptPrompt, scoredTopicsPrompt, parseScoredTopics, opensWithHaveYouEver, endsGeneric, tellsAsYou } from './lib/prompts.mjs'
+import { scriptPrompt, scoredTopicsPrompt, parseScoredTopics, opensWithHaveYouEver, endsGeneric, endsWithLesson, stripLessonTail, tellsAsYou } from './lib/prompts.mjs'
 import { saveScript, loadScript, scriptProblem } from './lib/stage2.mjs'
 import { shotlistFiles, readRounds, resetRounds, mergeRounds, saveRound, nextRoundPrompt } from './lib/shotlist.mjs'
 import { collectImages } from './lib/shotfile.mjs'
@@ -468,7 +468,7 @@ async function scriptDepartment() {
   for (let attempt = 1; attempt <= 3; attempt++) {
     const who = writer.name
     dept('script', { status: 'working', attempts: attempt, expectSec: 150 + config.script.targetMinutes * 20, detail: revise ? `${who} กำลังปรับความยาวบท (รอบ ${attempt})` : `${who} กำลังเขียนบท (${config.script.targetMinutes} นาที)` })
-    const text = await writer.ask(
+    let text = await writer.ask(
       revise ?? scriptPrompt(config, title, profile) + feedback,
       revise ? `ปรับความยาวบท "${title}"` : `เขียนบท "${title}"`,
       {},
@@ -486,7 +486,18 @@ async function scriptDepartment() {
       feedback = '\n\n⚠️ บทรอบก่อนขึ้นต้นด้วยคำถาม "คุณเคย…ไหม" ซึ่งห้ามใช้ — เขียนบทใหม่ทั้งหมด บรรทัดแรกเข้าเรื่องทันทีด้วยเหตุการณ์หรือภาพที่กำลังเกิดขึ้น และห้ามใช้รูปประโยค "คุณเคย…ไหม/เคยไหม" ตลอดทั้งบท'
       continue
     }
-    // (ตัวตรวจ "ปิดด้วยข้อคิด" ของ 20 พ.ย. 2026 ถูกลบ — 9 ธ.ค. 2026 ผู้ใช้ให้ปิดคลิปด้วยข้อคิดที่ลงมือทำได้ ดู BUSINESS_ENDING)
+    // ผู้ใช้ (11 ธ.ค. 2026): "ไม่ต้องมีประโยคปิดท้ายแล้ว มันดูแปลกมาก" — จบที่เรื่อง ไม่มีข้อคิด/คำแนะนำถึงคนดู
+    // ขอเขียนใหม่ 2 รอบ · รอบสุดท้ายตัดบรรทัดข้อคิดท้ายบททิ้งเอง (เรื่องจบที่ผลลัพธ์อยู่แล้ว) ไม่ให้งานผลิตค้าง
+    const selfMode = profile?.category === 'self'
+    if (endsWithLesson(text, { self: selfMode })) {
+      if (attempt < 3) {
+        console.warn('   บทปิดท้ายด้วยข้อคิด/คำแนะนำถึงคนดู — ขอเขียนใหม่ให้จบที่เรื่อง')
+        feedback = '\n\n⚠️ บทรอบก่อนปิดท้ายด้วยข้อคิดหรือคำแนะนำถึงคนดู ("ลอง…" "สัปดาห์นี้…" "ถ้าคุณ…") ซึ่งห้ามทำ — เขียนบทใหม่ทั้งหมด เล่าเรื่องจนคลี่คลายแล้วจบตรงนั้น บรรทัดสุดท้ายต้องเป็นเหตุการณ์หรือภาพในเรื่อง ห้ามมีบรรทัดสรุป ข้อคิด คำคม หรือพูดกับคนดู'
+        continue
+      }
+      console.warn('   บทยังปิดด้วยข้อคิด — ตัดบรรทัดข้อคิดท้ายบทออก')
+      text = stripLessonTail(text, { self: selfMode })
+    }
     // ผู้ใช้ (21 พ.ย. 2026): "สาระน้อย ไม่มีจังหวะให้ติดตาม" — ตัวเอกเป็น "คุณ" ไม่มีชื่อ ไม่มีเดิมพัน · รอบสุดท้ายยอมรับ
     if (profile?.category !== 'self' && tellsAsYou(text) && attempt < 3) {
       console.warn('   บทเล่าให้ "คุณ" เป็นตัวละคร — ขอเขียนใหม่แบบบุรุษที่ 3')
@@ -495,8 +506,8 @@ async function scriptDepartment() {
     }
     // ประโยคปิดลอยๆ "บางครั้ง… ก็…" ใช้กับเรื่องไหนก็ได้ → ขอใหม่ · รอบสุดท้ายยอมรับ
     if (endsGeneric(text) && attempt < 3) {
-      console.warn('   บทปิดด้วยประโยคกว้างๆ ("บางครั้ง…") — ขอเขียนใหม่ให้ข้อคิดผูกกับเรื่องและลงมือทำได้')
-      feedback = '\n\n⚠️ บทรอบก่อนปิดด้วยประโยคกว้างๆ ที่ใช้กับเรื่องไหนก็ได้ (ขึ้นต้น "บางครั้ง…" "สุดท้ายแล้ว…") — เขียนบทใหม่ทั้งหมด ข้อคิดปิดท้าย 2–3 บรรทัดต้องอ้างสิ่งของ ตัวเลข หรือการตัดสินใจจากในเรื่องนี้ และบอกสิ่งที่คนดูลงมือทำได้จริง · ตรวจว่าบทมีปม อุปสรรคที่หนักขึ้น รายละเอียดการค้าที่เห็นภาพ และจุดพลิกครบ'
+      console.warn('   บทปิดด้วยประโยคกว้างๆ ("บางครั้ง…") — ขอเขียนใหม่ให้จบที่เรื่อง')
+      feedback = '\n\n⚠️ บทรอบก่อนปิดด้วยประโยคกว้างๆ ที่ใช้กับเรื่องไหนก็ได้ (ขึ้นต้น "บางครั้ง…" "สุดท้ายแล้ว…") — เขียนบทใหม่ทั้งหมด จบบทที่เหตุการณ์หรือภาพสุดท้ายในเรื่อง ไม่มีบรรทัดสรุปหรือข้อคิด · ตรวจว่าบทมีปม อุปสรรคที่หนักขึ้น รายละเอียดการค้าที่เห็นภาพ และจุดพลิกครบ'
       continue
     }
     // ChatGPT ถามกลับแทนที่จะเขียนบท เช่น "ต้องการให้ใช้บุคคลใดเป็นตัวเอกครับ?" → ขอใหม่

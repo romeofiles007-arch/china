@@ -17,6 +17,7 @@ import { collectImages } from './lib/shotfile.mjs'
 import { probeDuration, probeSize, renderVideo, MOTION_PRESETS } from './lib/ffmpeg.mjs'
 import { hhmmss } from './lib/timecode.mjs'
 import { buildAss, SUBTITLE_STYLES } from './lib/subtitles.mjs'
+import { attachPhraseTimes } from './lib/phrase_timing.mjs'
 import { clipSettings, collectClips } from './lib/clips.mjs'
 
 const [slug, ...rest] = process.argv.slice(2)
@@ -84,7 +85,14 @@ if (subStyle !== 'off') {
   } else {
     const [w, h] = resolution.split('x').map(Number)
     const dir = projectDir(slug, 'render')
-    writeFileSync(join(dir, 'subtitles.ass'), buildAss(JSON.parse(readFileSync(tcFile, 'utf8')).entries, { width: w, height: h, style: subStyle }), 'utf8')
+    const timeline = JSON.parse(readFileSync(tcFile, 'utf8'))
+    // เวลาจริงของแต่ละวลี (ช่วงหยุดตรง "..." ในไฟล์เสียงรายประโยค) — ซับเปลี่ยนจอตรงกับเสียง ไม่เดาจากความยาวตัวอักษร
+    const timed = await attachPhraseTimes(timeline, join(projectDir(slug, 'audio'), 'segments')).catch((err) => {
+      console.warn(`อ่านช่วงหยุดของเสียงไม่ได้ (${err.message}) — ซับใช้เวลาประมาณ`)
+      return 0
+    })
+    if (timeline.entries.length) console.log(`ซับไตเติล: เวลาจากเสียงจริง ${timed}/${timeline.entries.length} ประโยค`)
+    writeFileSync(join(dir, 'subtitles.ass'), buildAss(timeline.entries, { width: w, height: h, style: subStyle }), 'utf8')
     subtitles = { dir, name: 'subtitles.ass' }
   }
 }
