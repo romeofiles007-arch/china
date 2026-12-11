@@ -24,7 +24,7 @@ export {
 import { GUARD_WINDOW } from '../../extension/dedupe.js'
 
 /**
- * เรื่องที่ทำ (หรือกำลังทำ) ล่าสุด ใหม่สุดก่อน: [{ slug, title, at, key, theme }]
+ * เรื่องที่ทำ (หรือกำลังทำ) ล่าสุด ใหม่สุดก่อน: [{ slug, title, at, key, theme, plot }]
  * คลิปที่เพิ่งเลือกหัวข้อแต่ยังไม่มี title.txt ก็นับ (อ่านจาก topics_scored.json) — กันสองรอบติดกันเลือกเรื่องเดียวกัน
  */
 export function recentTopics(limit = GUARD_WINDOW, root = join(ROOT, 'projects')) {
@@ -48,7 +48,7 @@ export function recentTopics(limit = GUARD_WINDOW, root = join(ROOT, 'projects')
       try { at = statSync(pickFile).mtimeMs } catch {}
     }
     if (!title) continue
-    rows.push({ slug: entry.name, title, at, key: chosen?.key ? String(chosen.key).trim() : null, theme: chosen?.theme ?? null })
+    rows.push({ slug: entry.name, title, at, key: chosen?.key ? String(chosen.key).trim() : null, theme: chosen?.theme ?? null, plot: chosen?.plot ? String(chosen.plot).trim() : null })
   }
   return rows.sort((a, b) => b.at - a.at).slice(0, limit)
 }

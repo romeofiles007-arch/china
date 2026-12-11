@@ -247,6 +247,9 @@ $('askScript').addEventListener('click', async () => {
   const opts = { language: S.language, targetMinutes: S.minutes, wordsPerMinute: WORDS_PER_MINUTE, engage: clip?.engage !== 'off', mood: S.mood ?? resolveMood(clip?.mood) }
   // โหมดผู้เล่าเรื่อง: บทเป็นเจ้าของช่องพูดเอง ("อาตมา") ตามกฎของโหมด
   if (selfMode()) opts.profile = { category: 'self', self: { name: selfHost?.name ?? '' } }
+  // หัวข้อจากรายการที่มีโครงเรื่อง → เขียนบทตามโครงนั้น
+  const row = S.scoredTopics?.find((t) => t.title === S.selected.title)
+  if (row?.plot) opts.plot = row.plot
   try {
     const text = await withBusy('scriptStatus', 'ChatGPT กำลังเขียนบท (บทยาว ใช้เวลาหลายนาที)', async () =>
       askChatGPT(scriptPrompt(await blueprint(), S.selected.title, opts)),
@@ -1391,7 +1394,7 @@ async function startAutopilot({ title, autoTopic }) {
     // แก่นเรื่องที่ตัวตรวจเรื่องซ้ำสรุปไว้ + สถานการณ์/หลักธุรกิจ + หมวดของแถว → เก็บไว้กับคลิป (bridge: panelPick)
     // บทจะยึดหลักธุรกิจเดียวกับตอนเสนอ และรอบถัดไปรู้ว่าคลิปนี้เล่าเรื่องอะไร (ดู extension/dedupe.js)
     const picked = autoTopic ? null : S.scoredTopics?.find((t) => t.title === title)
-    const { slug } = await api(app, '/api/autopilot', { title, autoTopic, genre: S.genre, language: S.language, minutes: S.minutes, mood, key: picked?.key, theme: picked?.theme, rowGenre: picked?.genre })
+    const { slug } = await api(app, '/api/autopilot', { title, autoTopic, genre: S.genre, language: S.language, minutes: S.minutes, mood, key: picked?.key, theme: picked?.theme, plot: picked?.plot, rowGenre: picked?.genre })
     // เปิดแท็บ ChatGPT ไว้ก่อน — ถ้ายังไม่ได้ล็อกอินจะเห็นทันที
     if (!(await reuseTab('chatTabId', ['https://chatgpt.com/*', 'https://chat.openai.com/*']))) {
       const tab = await chrome.tabs.create({ url: CHATGPT_URL, active: false })
@@ -1579,7 +1582,7 @@ $('suggestTopics').addEventListener('click', async () => {
     const avoid = recent.length ? recent.map((r) => r.title) : history.done ?? []
     const seen = history.seen ?? []
     const text = await withBusy('suggestStatus', 'ChatGPT กำลังคิดหัวข้อและให้คะแนน', async () =>
-      askChatGPT(scoredTopicsPrompt(await blueprint(), { titleLanguage: S.language, minutes: S.minutes, avoid, seen, genre: S.genre, mood: newClipMood(), insights: history.insights ?? '' })),
+      askChatGPT(scoredTopicsPrompt(await blueprint(), { titleLanguage: S.language, minutes: S.minutes, avoid, seen, genre: S.genre, mood: newClipMood(), insights: history.insights ?? '', recentPlots: recent.slice(0, 20).map((r) => r.plot || (r.key ? `${r.title} (${r.key})` : null)).filter(Boolean) })),
     )
     const offered = parseScoredTopics(text)
     // จำไว้ว่าเสนออะไรไปแล้ว — ครั้งหน้าให้ ChatGPT เลี่ยง (รวมข้อที่จะถูกตัดเพราะซ้ำ)

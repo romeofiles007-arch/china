@@ -59,15 +59,27 @@ export function themeOf(slug) {
   }
 }
 
+/** โครงเรื่องของคลิป (จากตอนคิดหัวข้อ) — ไม่มี = null */
+export function plotOf(slug) {
+  try {
+    const plot = JSON.parse(readFileSync(join(ROOT, 'projects', slug, '01_script', 'topics_scored.json'), 'utf8'))?.chosen?.plot
+    return typeof plot === 'string' && plot.trim() ? plot.trim() : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * หัวข้อที่ผู้ใช้เลือกจากรายการที่แผงข้างเสนอ → { genre ที่ใช้ทำคลิป, chosen ที่เขียนลง topics_scored.json }
  * แผงเลือกหมวดเอง = ใช้หมวดของแผง (รวมโหมดผู้เล่าเรื่อง) · แผงคละ = หมวดของแถว (ชื่อเก่าก็แปลงให้) อ่านไม่ออก = mix
  * theme เก็บรูปเดิม { area, dhamma } — themeOf / recentThemes / ตัวกันเรื่องซ้ำอ่านจากตรงนี้
  */
-export function panelPick({ title, key, theme, genre: rowGenre } = {}, panelGenre = 'mix') {
+export function panelPick({ title, key, theme, plot, genre: rowGenre } = {}, panelGenre = 'mix') {
   const genre = currentGenre(panelGenre) ?? currentGenre(rowGenre) ?? 'mix'
-  const text = (v) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 120) : null)
+  const text = (v, max = 120) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null)
   const chosen = { title: String(title ?? '').trim(), key: text(key), genre }
+  // โครงเรื่องจากขั้นหัวข้อ — บทต้องเขียนตามนี้ (plotOf) และตัวกันซ้ำรอบถัดไปเทียบโครงเรื่องได้
+  if (text(plot, 400)) chosen.plot = text(plot, 400)
   if (theme && typeof theme === 'object' && (text(theme.area) || text(theme.dhamma))) chosen.theme = { area: text(theme.area), dhamma: text(theme.dhamma) }
   return { genre, chosen }
 }

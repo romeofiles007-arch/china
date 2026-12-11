@@ -1,7 +1,8 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { ROOT, loadConfig, slugify } from './config.mjs'
-import { recentThemes, themeOf } from './topics.mjs'
+import { recentThemes, themeOf, plotOf } from './topics.mjs'
+import { recentTopics } from './topic-guard.mjs'
 import { characterFlowNote, bodyStyleRule, bodyStyleFlowNote, activeCharacter } from './character.mjs'
 import { SHOT_VARIETY_RULE } from './continuity.mjs'
 import { readProfile } from './clip_profile.mjs'
@@ -31,13 +32,23 @@ export function topicsPrompt(config) {
 export const { parseScoredTopics } = shared
 
 /** หัวข้อพร้อมคะแนน — ชื่อหัวข้อใช้ภาษาเดียวกับเสียงพากย์ของคลิป */
+/** โครงเรื่องของคลิปล่าสุด (ไม่รวม slug นี้) — คลิปก่อนมีระบบโครงเรื่องใช้แก่นเรื่องแทน */
+export function recentPlots(limit = 12, exceptSlug = null) {
+  return recentTopics(limit + 1)
+    .filter((r) => r.slug !== exceptSlug)
+    .map((r) => r.plot || (r.key ? `${r.title} (${r.key})` : null))
+    .filter(Boolean)
+    .slice(0, limit)
+}
+
 export function scoredTopicsPrompt(config, { avoid = [], seen = [], themes, insights = '' } = {}) {
-  return shared.scoredTopicsPrompt(blueprint(config), { titleLanguage: config.script.language, minutes: config.script.targetMinutes, avoid, seen, genre: config.script.genre, mood: clipMood(config), themes, recent: recentThemes(), insights })
+  return shared.scoredTopicsPrompt(blueprint(config), { titleLanguage: config.script.language, minutes: config.script.targetMinutes, avoid, seen, genre: config.script.genre, mood: clipMood(config), themes, recent: recentThemes(), recentPlots: recentPlots(20), insights })
 }
 
 /** profile = โปรไฟล์ของคลิป (หมวด + พระเกจิ) จาก clip_profile.mjs — ไม่มี = ให้ ChatGPT ดูหมวดจากชื่อเรื่อง */
 export function scriptPrompt(config, title, profile = null) {
-  return shared.scriptPrompt(blueprint(config), title, { ...config.script, profile, mood: profile?.mood ?? clipMood(config), theme: themeOf(slugify(title)), insights: clipExplores(slugify(title)) ? '' : insightsText('script', { page: plannedPage(slugify(title))?.key }) })
+  const slug = slugify(title)
+  return shared.scriptPrompt(blueprint(config), title, { ...config.script, profile, mood: profile?.mood ?? clipMood(config), theme: themeOf(slug), plot: plotOf(slug), avoidPlots: recentPlots(12, slug), insights: clipExplores(slugify(title)) ? '' : insightsText('script', { page: plannedPage(slugify(title))?.key }) })
 }
 
 

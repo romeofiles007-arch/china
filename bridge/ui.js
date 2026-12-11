@@ -417,7 +417,7 @@ export function createUi({ jobs, enqueue, lastPoll, token, port, json, readBody,
         const { listDoneTitles, listSeenTitles, addSeenTitles } = await import('../pipeline/lib/topics.mjs')
         const { recentTopics, GUARD_WINDOW } = await import('../pipeline/lib/topic-guard.mjs')
         if (req.method === 'POST') addSeenTitles((await readBody(req)).titles ?? [])
-        const recent = recentTopics(GUARD_WINDOW).map((r) => ({ title: r.title, key: r.key }))
+        const recent = recentTopics(GUARD_WINDOW).map((r) => ({ title: r.title, key: r.key, plot: r.plot }))
         const { insightsText } = await import('../pipeline/lib/analysis.mjs')
         return json(res, 200, { done: listDoneTitles(), seen: listSeenTitles(), recent, insights: insightsText('topics') }), true
       }
@@ -853,7 +853,7 @@ export function createUi({ jobs, enqueue, lastPoll, token, port, json, readBody,
         const minutes = Number(body.minutes) > 0 ? Number(body.minutes) : config.script.targetMinutes
         // แผงข้างอาจยังเก็บชื่อหมวดรุ่นเก่าไว้ (chrome.storage) → แปลงเป็นชื่อใหม่ ไม่ใช่กลายเป็นคละหมวดเงียบๆ
         // หัวข้อที่เลือกจากรายการที่เสนอ: แผงคละหมวด → ใช้หมวดของแถวนั้น (ดู panelPick)
-        const picked = title ? panelPick({ title, key: body.key, theme: body.theme, genre: body.rowGenre }, currentGenre(body.genre) ?? 'mix') : null
+        const picked = title ? panelPick({ title, key: body.key, theme: body.theme, plot: body.plot, genre: body.rowGenre }, currentGenre(body.genre) ?? 'mix') : null
         const genre = picked?.genre ?? currentGenre(body.genre) ?? 'mix'
         if (categoryOf(genre)?.id === 'self' && !selfMonkReady()) return json(res, 400, { error: SELF_NOT_READY }), true
         // เริ่มใหม่ตั้งแต่แผนกที่เลือก (ไม่ใส่ = ทำต่อจากที่ค้าง) — ต้องมีหัวข้อ ใช้กับคลิปที่มีอยู่แล้ว
@@ -873,7 +873,7 @@ export function createUi({ jobs, enqueue, lastPoll, token, port, json, readBody,
         }
         // แก่นเรื่อง (ตัวตรวจเรื่องซ้ำ) + สถานการณ์/หลักธุรกิจ (theme) + หมวดของหัวข้อที่เลือกจากรายการที่เสนอ → เก็บไว้กับคลิป
         // บทยึดหลักธุรกิจเดียวกับตอนเสนอ (themeOf) และรอบถัดไปเทียบเรื่องซ้ำได้แม่นขึ้น · ทำต่อคลิปเดิมไม่เขียนทับของเดิม
-        if (slug && picked && (picked.chosen.key || picked.chosen.theme)) {
+        if (slug && picked && (picked.chosen.key || picked.chosen.theme || picked.chosen.plot)) {
           const pickFile = join(ROOT, 'projects', slug, '01_script', 'topics_scored.json')
           if (!existsSync(pickFile)) {
             mkdirSync(join(ROOT, 'projects', slug, '01_script'), { recursive: true })

@@ -146,8 +146,8 @@ await test('หัวข้อที่เสนอในแผงข้าง�
 
 await test('โปรแกรมในเครื่องส่งเรื่องที่ทำไปแล้วให้แผงข้าง และเก็บแก่นเรื่องไว้กับคลิป', () => {
   const ui = read('bridge/ui.js')
-  assert.match(ui, /recentTopics\(GUARD_WINDOW\)\.map\(\(r\) => \(\{ title: r\.title, key: r\.key \}\)\)/)
-  assert.match(ui, /\{ done: listDoneTitles\(\), seen: listSeenTitles\(\), recent \}/)
+  assert.match(ui, /recentTopics\(GUARD_WINDOW\)\.map\(\(r\) => \(\{ title: r\.title, key: r\.key, plot: r\.plot \}\)\)/)
+  assert.match(ui, /\{ done: listDoneTitles\(\), seen: listSeenTitles\(\), recent, insights/)
   assert.match(ui, /topics_scored\.json'\)\r?\n\s+if \(!existsSync\(pickFile\)\)/)
   // pipeline ยังเรียกใช้ตัวตัดสินชุดเดียวกันได้ (re-export จาก extension/dedupe.js)
   assert.equal(typeof recentTopics, 'function')
