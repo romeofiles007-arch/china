@@ -21,7 +21,7 @@ import { join, dirname, basename } from 'node:path'
 import { loadConfig, projectDir, slugify, ROOT } from './lib/config.mjs'
 import { bgmFor, bgmMode, bgmDb } from './lib/bgm.mjs'
 import { requireBridge, runJob } from './lib/bridge.mjs'
-import { scriptPrompt, scoredTopicsPrompt, parseScoredTopics, opensWithHaveYouEver, endsGeneric, endsWithLesson, stripLessonTail, tellsAsYou } from './lib/prompts.mjs'
+import { scriptPrompt, scoredTopicsPrompt, parseScoredTopics, opensWithHaveYouEver, endsGeneric, endsWithLesson, stripLessonTail, tellsAsYou, archaicWords, choppyScript } from './lib/prompts.mjs'
 import { saveScript, loadScript, scriptProblem } from './lib/stage2.mjs'
 import { shotlistFiles, readRounds, resetRounds, mergeRounds, saveRound, nextRoundPrompt } from './lib/shotlist.mjs'
 import { collectImages } from './lib/shotfile.mjs'
@@ -503,6 +503,16 @@ async function scriptDepartment() {
       console.warn('   บทเล่าให้ "คุณ" เป็นตัวละคร — ขอเขียนใหม่แบบบุรุษที่ 3')
       feedback = '\n\n⚠️ บทรอบก่อนให้ "คุณ" เป็นตัวละครในเรื่อง ("คุณยืนอยู่…" "คุณก้มลง…") ซึ่งห้ามทำ — เขียนบทใหม่ทั้งหมดแบบบุรุษที่ 3 ตัวเอกมีชื่อ มีเป้าหมาย มีสิ่งที่จะเสีย และทำตาม "หัวใจของบท" ครบทุกข้อ'
       continue
+    }
+    // ผู้ใช้ (13 ธ.ค. 2026): เรื่องจีน "มั่ว" — ห้วนเป็นท่อน "..." ทุกบรรทัด และใช้คำวรรณคดี (เหตุใด บัดนั้น) · รอบสุดท้ายยอมรับ
+    if (config.script.language === 'th' && attempt < 3) {
+      const archaic = archaicWords(text)
+      if (archaic.length || choppyScript(text)) {
+        const why = archaic.length ? `ใช้คำวรรณคดีที่คนรุ่นใหม่ฟังแล้วงง (${archaic.join(', ')})` : 'ห้วนเป็นท่อน มี "..." เกือบทุกบรรทัด'
+        console.warn(`   บท${why} — ขอเขียนใหม่เป็นภาษาพูดต่อเนื่อง`)
+        feedback = `\n\n⚠️ บทรอบก่อน${why} — เขียนบทใหม่ทั้งหมดตาม "ภาษาเล่าเรื่อง": เล่าเป็นประโยคพูดต่อเนื่องมีคำเชื่อม (แล้วก็ เลย พอ…ก็) ใช้ "..." แค่ก่อนจังหวะลุ้นหรือเฉลย ห้ามคล้องจองหรือเล่นคำ และเดินเรื่องตาม "โครงนิทานการค้า 8 จังหวะ"`
+        continue
+      }
     }
     // ประโยคปิดลอยๆ "บางครั้ง… ก็…" ใช้กับเรื่องไหนก็ได้ → ขอใหม่ · รอบสุดท้ายยอมรับ
     if (endsGeneric(text) && attempt < 3) {
