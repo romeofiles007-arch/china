@@ -48,15 +48,16 @@ export function scriptProblem(script, { minutes, target } = {}) {
  * บันทึกผล STAGE 2 (OUTPUT 2 — VO Script) ให้เป็นไฟล์ชุดเดียวกันทั้งจาก CLI และหน้า UI
  * ชื่อไฟล์ script_<slug>.txt ตาม Blueprint
  */
-export function saveScript(config, title, raw) {
-  const script = cleanScript(raw)
+export function saveScript(config, title, raw, { manual = false } = {}) {
+  const script = manual ? String(raw).replace(/\r\n/g, '\n').trim() : cleanScript(raw)
   const slug = slugify(title)
   const dir = projectDir(slug, 'script')
   const file = join(dir, `script_${slug}.txt`)
 
+  if (manual && existsSync(file)) writeFileSync(file + '.bak', readFileSync(file))
   writeFileSync(file, script, 'utf8')
   // คำอ่านของคำยากที่ ChatGPT แนบท้ายบท → เสียงพากย์ใช้แทนตัวสะกด (pipeline/lib/readings.mjs)
-  saveProjectReadings(slug, parseReadingsBlock(raw).readings)
+  if (!manual) saveProjectReadings(slug, parseReadingsBlock(raw).readings)
   writeFileSync(join(dir, 'title.txt'), title, 'utf8')
   // ขั้นถัดไปต้องรู้ว่าสคริปต์เป็นภาษาอะไร เพื่อเลือก TTS engine ให้ถูก
   writeFileSync(
@@ -65,6 +66,7 @@ export function saveScript(config, title, raw) {
       {
         title,
         slug,
+        manual: !!manual,
         language: config.script.language,
         titleLanguage: config.script.titleLanguage,
         targetMinutes: config.script.targetMinutes,
@@ -75,7 +77,7 @@ export function saveScript(config, title, raw) {
   )
 
   const length = lengthCheck(config, script, undefined, paceOf(readProfile(slug)))
-  return { slug, file, script, ...length, problem: scriptProblem(script, length) }
+  return { slug, file, script, ...length, problem: manual ? null : scriptProblem(script, length) }
 }
 
 /** pace: จังหวะของคลิป ('calm' = หมวด 1 อ่านช้า เว้นจังหวะ) — ใช้ประเมินความยาวให้ตรงกับเสียงจริง */
@@ -93,5 +95,5 @@ export function loadScript(config, title) {
   const script = readFileSync(file, 'utf8')
   const meta = existsSync(join(dir, 'meta.json')) ? JSON.parse(readFileSync(join(dir, 'meta.json'), 'utf8')) : {}
   const length = lengthCheck(config, script, meta.targetMinutes, paceOf(readProfile(slug)))
-  return { slug, file, script, language: meta.language, ...length, problem: scriptProblem(script, length) }
+  return { slug, file, script, language: meta.language, ...length, problem: meta.manual ? null : scriptProblem(script, length) }
 }
