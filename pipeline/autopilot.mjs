@@ -177,7 +177,7 @@ if (autoTopic) {
 }
 
 // ── หมวดของคลิป (พุทธประวัติ / พระเกจิ / ธรรมะทั่วไป) — หมวดพระเกจิดึงประวัติ + ภาพอ้างอิงจากวิกิพีเดียให้เอง ──
-const profile = await ensureProfile(slug, { title, genre: topicPick?.chosen?.genre || config.script.genre })
+const profile = await ensureProfile(slug, { title, genre: config.script.genre === 'custom' ? 'custom' : topicPick?.chosen?.genre || config.script.genre })
 
 // ── สถานะของแต่ละแผนก ──
 const DEPARTMENTS = [
@@ -485,7 +485,7 @@ async function scriptDepartment() {
       continue
     }
     // ผู้ใช้ไม่เอาบทขึ้นต้น "คุณเคย…ไหม" (เชย ซ้ำทุกคลิป) → ขอใหม่ · รอบสุดท้ายยอมรับ ไม่ให้งานผลิตค้าง
-    if (opensWithHaveYouEver(text) && attempt < 3) {
+    if (config.script.genre !== 'custom' && opensWithHaveYouEver(text) && attempt < 3) {
       console.warn(`   บทขึ้นต้นด้วย "คุณเคย…ไหม" ("${text.trim().split(/\r?\n/)[0].slice(0, 40)}") — ขอเขียนใหม่ให้เข้าเรื่องเลย`)
       feedback = '\n\n⚠️ บทรอบก่อนขึ้นต้นด้วยคำถาม "คุณเคย…ไหม" ซึ่งห้ามใช้ — เขียนบทใหม่ทั้งหมด บรรทัดแรกเข้าเรื่องทันทีด้วยเหตุการณ์หรือภาพที่กำลังเกิดขึ้น และห้ามใช้รูปประโยค "คุณเคย…ไหม/เคยไหม" ตลอดทั้งบท'
       continue
@@ -493,7 +493,7 @@ async function scriptDepartment() {
     // ผู้ใช้ (11 ธ.ค. 2026): "ไม่ต้องมีประโยคปิดท้ายแล้ว มันดูแปลกมาก" — จบที่เรื่อง ไม่มีข้อคิด/คำแนะนำถึงคนดู
     // ขอเขียนใหม่ 2 รอบ · รอบสุดท้ายตัดบรรทัดข้อคิดท้ายบททิ้งเอง (เรื่องจบที่ผลลัพธ์อยู่แล้ว) ไม่ให้งานผลิตค้าง
     const selfMode = profile?.category === 'self'
-    if (endsWithLesson(text, { self: selfMode })) {
+    if (config.script.genre !== 'custom' && endsWithLesson(text, { self: selfMode })) {
       if (attempt < 3) {
         console.warn('   บทปิดท้ายด้วยข้อคิด/คำแนะนำถึงคนดู — ขอเขียนใหม่ให้จบที่เรื่อง')
         feedback = '\n\n⚠️ บทรอบก่อนปิดท้ายด้วยข้อคิดหรือคำแนะนำถึงคนดู ("ลอง…" "สัปดาห์นี้…" "ถ้าคุณ…") ซึ่งห้ามทำ — เขียนบทใหม่ทั้งหมด เล่าเรื่องจนคลี่คลายแล้วจบตรงนั้น บรรทัดสุดท้ายต้องเป็นเหตุการณ์หรือภาพในเรื่อง ห้ามมีบรรทัดสรุป ข้อคิด คำคม หรือพูดกับคนดู'
@@ -503,13 +503,13 @@ async function scriptDepartment() {
       text = stripLessonTail(text, { self: selfMode })
     }
     // ผู้ใช้ (21 พ.ย. 2026): "สาระน้อย ไม่มีจังหวะให้ติดตาม" — ตัวเอกเป็น "คุณ" ไม่มีชื่อ ไม่มีเดิมพัน · รอบสุดท้ายยอมรับ
-    if (profile?.category !== 'self' && tellsAsYou(text) && attempt < 3) {
+    if (config.script.genre !== 'custom' && profile?.category !== 'self' && tellsAsYou(text) && attempt < 3) {
       console.warn('   บทเล่าให้ "คุณ" เป็นตัวละคร — ขอเขียนใหม่แบบบุรุษที่ 3')
       feedback = '\n\n⚠️ บทรอบก่อนให้ "คุณ" เป็นตัวละครในเรื่อง ("คุณยืนอยู่…" "คุณก้มลง…") ซึ่งห้ามทำ — เขียนบทใหม่ทั้งหมดแบบบุรุษที่ 3 ตัวเอกมีชื่อ มีเป้าหมาย มีสิ่งที่จะเสีย และทำตาม "หัวใจของบท" ครบทุกข้อ'
       continue
     }
     // ผู้ใช้ (13 ธ.ค. 2026): เรื่องจีน "มั่ว" — ห้วนเป็นท่อน "..." ทุกบรรทัด และใช้คำวรรณคดี (เหตุใด บัดนั้น) · รอบสุดท้ายยอมรับ
-    if (config.script.language === 'th' && attempt < 3) {
+    if (config.script.genre !== 'custom' && config.script.language === 'th' && attempt < 3) {
       const archaic = archaicWords(text)
       if (archaic.length || choppyScript(text)) {
         const why = archaic.length ? `ใช้คำวรรณคดีที่คนรุ่นใหม่ฟังแล้วงง (${archaic.join(', ')})` : 'ห้วนเป็นท่อน มี "..." เกือบทุกบรรทัด'
@@ -519,7 +519,7 @@ async function scriptDepartment() {
       }
     }
     // ประโยคปิดลอยๆ "บางครั้ง… ก็…" ใช้กับเรื่องไหนก็ได้ → ขอใหม่ · รอบสุดท้ายยอมรับ
-    if (endsGeneric(text) && attempt < 3) {
+    if (config.script.genre !== 'custom' && endsGeneric(text) && attempt < 3) {
       console.warn('   บทปิดด้วยประโยคกว้างๆ ("บางครั้ง…") — ขอเขียนใหม่ให้จบที่เรื่อง')
       feedback = '\n\n⚠️ บทรอบก่อนปิดด้วยประโยคกว้างๆ ที่ใช้กับเรื่องไหนก็ได้ (ขึ้นต้น "บางครั้ง…" "สุดท้ายแล้ว…") — เขียนบทใหม่ทั้งหมด จบบทที่เหตุการณ์หรือภาพสุดท้ายในเรื่อง ไม่มีบรรทัดสรุปหรือข้อคิด · ตรวจว่าบทมีปม อุปสรรคที่หนักขึ้น รายละเอียดการค้าที่เห็นภาพ และจุดพลิกครบ'
       continue

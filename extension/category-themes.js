@@ -28,7 +28,7 @@ export const CATEGORY_THEMES = {
 CATEGORY_THEMES.self = { ...CATEGORY_THEMES.mindset, title:'ผู้เล่าเรื่อง (ตัวเราเอง)' }
 
 export const themeKey = value => categoryOf(value)?.id ?? 'mix'
-export const categoryGenre = value => categoryOf(value)?.name ?? 'mix'
+export const categoryGenre = value => value === 'custom' ? 'custom' : categoryOf(value)?.name ?? 'mix'
 export const themeForGenre = value => CATEGORY_THEMES[themeKey(value)] ?? CATEGORY_THEMES.money
 
 export function categoryThemeCss() {

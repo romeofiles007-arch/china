@@ -180,7 +180,7 @@ async function fetchFigure(slug, figure, log) {
 export async function ensureProfile(slug, { title, genre, log = console.log } = {}) {
   let profile = readProfile(slug)
   if (!profile) {
-    const category = categoryOf(genre)?.id ?? detectCategory(title)
+    const category = genre === 'custom' || loadConfig().script.genre === 'custom' ? 'custom' : categoryOf(genre)?.id ?? detectCategory(title)
     // โหมดผู้เล่าเรื่องต้องมีรูปหน้าผู้เล่าก่อน
     if (category === 'self' && !selfNarratorReady()) throw new Error(SELF_NOT_READY)
     // แนวเนื้อหา: autopilot สุ่มไว้แล้วตอนคิดหัวข้อ (CLIP_MOOD) → หัวข้อกับบทเป็นแนวเดียวกัน

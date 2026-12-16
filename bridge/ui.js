@@ -62,6 +62,7 @@ const UI_ASSETS = {
   '/assets/icons.js': ['icons.js', 'text/javascript; charset=utf-8'],
   '/assets/script-editor.js': ['script-editor.js', 'text/javascript; charset=utf-8'],
   '/assets/ai-instructions.js': ['ai-instructions.js', 'text/javascript; charset=utf-8'],
+  '/assets/custom-category.js': ['custom-category.js', 'text/javascript; charset=utf-8'],
   '/assets/app-icon.png': ['icons/icon-128.png', 'image/png'],
 }
 
@@ -886,7 +887,7 @@ export function createUi({ jobs, enqueue, lastPoll, token, port, json, readBody,
         // แผงข้างอาจยังเก็บชื่อหมวดรุ่นเก่าไว้ (chrome.storage) → แปลงเป็นชื่อใหม่ ไม่ใช่กลายเป็นคละหมวดเงียบๆ
         // หัวข้อที่เลือกจากรายการที่เสนอ: แผงคละหมวด → ใช้หมวดของแถวนั้น (ดู panelPick)
         const picked = title ? panelPick({ title, key: body.key, theme: body.theme, plot: body.plot, genre: body.rowGenre }, currentGenre(body.genre) ?? 'mix') : null
-        const genre = picked?.genre ?? currentGenre(body.genre) ?? 'mix'
+        const genre = body.genre === 'custom' ? 'custom' : picked?.genre ?? currentGenre(body.genre) ?? 'mix'
         if (categoryOf(genre)?.id === 'self' && !selfMonkReady()) return json(res, 400, { error: SELF_NOT_READY }), true
         // เริ่มใหม่ตั้งแต่แผนกที่เลือก (ไม่ใส่ = ทำต่อจากที่ค้าง) — ต้องมีหัวข้อ ใช้กับคลิปที่มีอยู่แล้ว
         const restartFrom = fromScript ? 'voice' : title && ['script', 'voice', 'art', 'images', 'clips', 'edit'].includes(body.restartFrom) ? body.restartFrom : null

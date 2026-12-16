@@ -1,3 +1,4 @@
+import { customGenreRule, customTopicsPrompt, customScriptPrompt } from './custom-category.js'
 import { aiInstructionsRule } from './ai-instructions.js'
 export { aiInstructionsRule } from './ai-instructions.js'
 /**
@@ -189,13 +190,14 @@ export function categoryOf(value) {
 }
 
 /** ชื่อหมวดปัจจุบันของค่าที่เก็บไว้ (ชื่อ/รหัสเก่าก็ได้) — 'mix' หรืออ่านไม่ออก = null */
-export const currentGenre = (value) => categoryOf(value)?.name ?? null
+export const currentGenre = (value) => value === 'custom' ? 'custom' : categoryOf(value)?.name ?? null
 
 /**
  * หัวข้อนี้อยู่ในหมวดที่เลือกไหม (ดูจากคอลัมน์ Genre ที่ AI ใส่มา) — คละหมวด/ไม่ระบุ = ผ่านทุกข้อ
  * อ่านหมวดของหัวข้อไม่ออก (ไม่มีคอลัมน์ Genre / ชื่อแปลก) = ผ่าน ตัดเฉพาะข้อที่บอกชัดว่าเป็นหมวดอื่น
  */
 export function topicInGenre(topic, genre) {
+  if (genre === 'custom') return true
   const want = categoryOf(genre)
   if (!want) return true
   const got = categoryOf(topic?.genre)
@@ -285,6 +287,7 @@ ${detail}${roster}
  * profile = { category: 'trade'|'money'|'mindset'|'self', figure?: { name, wikiTitle, summary, images } }
  */
 export function categoryRule(profile, stage = 'script') {
+  if (profile?.category === 'custom') return customGenreRule()
   const c = CATEGORIES.find((x) => x.id === profile?.category)
   if (!c) return ''
   if (c.id === 'self') return selfRule(profile, stage)
@@ -355,6 +358,7 @@ function lang(code) {
 }
 
 export function topicsPrompt(blueprint, { aiInstructions = '', titleLanguage = 'en', genre = 'mix', mood = 'off' } = {}) {
+  if (genre === 'custom') return customTopicsPrompt({ aiInstructions, languageName: lang(titleLanguage).name, scored: false })
   const title = lang(titleLanguage)
   return `${blueprint}
 
@@ -578,6 +582,7 @@ export function scriptPlotRule(plot, avoidPlots = []) {
 }
 
 export function scoredTopicsPrompt(blueprint, { aiInstructions = '', titleLanguage = 'th', minutes = 5, avoid = [], seen = [], genre = 'mix', themes, recent = [], recentPlots = [], mood = 'off', insights = '' } = {}) {
+  if (genre === 'custom') return customTopicsPrompt({ aiInstructions, languageName: lang(titleLanguage).name, scored: true, minutes, avoid, seen, insights })
   const title = lang(titleLanguage)
   // สุ่มลำดับหมวดครั้งเดียว แล้วใช้ทั้งกับกฎหมวดและการเลือกหลักธุรกิจ — หลักของแต่ละข้อจะตรงกับหมวดของข้อนั้น
   const genres = pickGenres(genre)
@@ -957,7 +962,8 @@ function scriptThemeRule(theme) {
 - สถานการณ์นี้คือสิ่งที่ตัวเอกในเรื่องเจอ ไม่ต้องยกเรื่องคนยุคนี้มาแทรก และไม่โยงมาถึงคนดู\n`
 }
 
-export function scriptPrompt(blueprint, title, { aiInstructions = '', language = 'th', targetMinutes = 10, wordsPerMinute = 150, profile = null, theme = null, plot = null, avoidPlots = [], engage = true, mood = 'off', insights = '' } = {}) {
+export function scriptPrompt(blueprint, title, { genre = 'mix', aiInstructions = '', language = 'th', targetMinutes = 10, wordsPerMinute = 150, profile = null, theme = null, plot = null, avoidPlots = [], engage = true, mood = 'off', insights = '' } = {}) {
+  if (genre === 'custom' || profile?.category === 'custom') return customScriptPrompt({ title, aiInstructions, languageName: lang(language).name, lengthRule: lengthTarget(language, targetMinutes, wordsPerMinute, paceOf(profile)), personRule: lang(language).person, engagementRule: engage ? engageRule(language) : '', readingsRule: language === 'th' ? READINGS_RULE : '' })
   const vo = lang(language)
   const self = profile?.category === 'self'
   return `${blueprint}
