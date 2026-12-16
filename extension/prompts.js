@@ -1,3 +1,5 @@
+import { aiInstructionsRule } from './ai-instructions.js'
+export { aiInstructionsRule } from './ai-instructions.js'
 /**
  * prompt ของขั้นหัวข้อ + บทพากย์ — ใช้ร่วมกันทั้งแผงข้างของ extension และ pipeline/ (Node)
  * จึงต้องเป็นฟังก์ชันล้วน ไม่แตะไฟล์หรือ API ของ Chrome — ผู้เรียกเป็นคนอ่าน Blueprint มาส่งให้
@@ -352,7 +354,7 @@ function lang(code) {
   return l
 }
 
-export function topicsPrompt(blueprint, { titleLanguage = 'en', genre = 'mix', mood = 'off' } = {}) {
+export function topicsPrompt(blueprint, { aiInstructions = '', titleLanguage = 'en', genre = 'mix', mood = 'off' } = {}) {
   const title = lang(titleLanguage)
   return `${blueprint}
 
@@ -364,7 +366,7 @@ export function topicsPrompt(blueprint, { titleLanguage = 'en', genre = 'mix', m
 ${genreRule(genre)}${moodRule(mood, 'topics')}
 ${STORY_TITLE_RULE}
 ห้ามมีคำนำ ห้ามมีคำอธิบาย ห้ามมีอะไรปิดท้ายนอกจากตาราง
-ตอบเป็นข้อความในแชตเท่านั้น อย่าสร้างไฟล์`
+ตอบเป็นข้อความในแชตเท่านั้น อย่าสร้างไฟล์${aiInstructionsRule(aiInstructions, "เลือกหัวข้อ")}`
 }
 
 /**
@@ -575,7 +577,7 @@ export function scriptPlotRule(plot, avoidPlots = []) {
   return `${plot ? `\n**โครงเรื่องของคลิปนี้ (กำหนดไว้ตอนเลือกหัวข้อ เขียนตามนี้ ห้ามเปลี่ยนปมหรือจุดพลิก):** ${plot}\n` : ''}${done.length ? `\n**โครงเรื่องของคลิปล่าสุดของช่อง — ห้ามเล่าซ้ำโครงหรือจุดพลิกเหล่านี้ แม้เปลี่ยนสินค้าหรือตัวละคร:**\n${done.map((t) => `- ${t}`).join('\n')}\n` : ''}`
 }
 
-export function scoredTopicsPrompt(blueprint, { titleLanguage = 'th', minutes = 5, avoid = [], seen = [], genre = 'mix', themes, recent = [], recentPlots = [], mood = 'off', insights = '' } = {}) {
+export function scoredTopicsPrompt(blueprint, { aiInstructions = '', titleLanguage = 'th', minutes = 5, avoid = [], seen = [], genre = 'mix', themes, recent = [], recentPlots = [], mood = 'off', insights = '' } = {}) {
   const title = lang(titleLanguage)
   // สุ่มลำดับหมวดครั้งเดียว แล้วใช้ทั้งกับกฎหมวดและการเลือกหลักธุรกิจ — หลักของแต่ละข้อจะตรงกับหมวดของข้อนั้น
   const genres = pickGenres(genre)
@@ -607,7 +609,7 @@ ${avoid.length ? `\nห้ามซ้ำหรือคล้ายกับห
 | # | Video Title | Genre | Theme | Plot | Hook | Search | Visual | Score | Why |
 |---|---|---|---|---|---|---|---|---|---|
 
-ห้ามมีคำนำหรือคำอธิบายนอกตาราง ตอบเป็นข้อความในแชตเท่านั้น อย่าสร้างไฟล์`
+ห้ามมีคำนำหรือคำอธิบายนอกตาราง ตอบเป็นข้อความในแชตเท่านั้น อย่าสร้างไฟล์${aiInstructionsRule(aiInstructions, "เลือกและให้คะแนนหัวข้อ")}`
 }
 
 /** หัวตาราง → ตำแหน่งคอลัมน์ { title, genre, theme, hook, search, visual, score, why } (ไม่มีคอลัมน์ไหน = ไม่มี key) */
@@ -955,7 +957,7 @@ function scriptThemeRule(theme) {
 - สถานการณ์นี้คือสิ่งที่ตัวเอกในเรื่องเจอ ไม่ต้องยกเรื่องคนยุคนี้มาแทรก และไม่โยงมาถึงคนดู\n`
 }
 
-export function scriptPrompt(blueprint, title, { language = 'th', targetMinutes = 10, wordsPerMinute = 150, profile = null, theme = null, plot = null, avoidPlots = [], engage = true, mood = 'off', insights = '' } = {}) {
+export function scriptPrompt(blueprint, title, { aiInstructions = '', language = 'th', targetMinutes = 10, wordsPerMinute = 150, profile = null, theme = null, plot = null, avoidPlots = [], engage = true, mood = 'off', insights = '' } = {}) {
   const vo = lang(language)
   const self = profile?.category === 'self'
   return `${blueprint}
@@ -984,7 +986,7 @@ ${insightsRule(insights, 'script')}
 - 1 บรรทัด = 1 ช่วงลมหายใจ (6-14 คำ) เป็นประโยคพูดที่ครบความ ไม่ห้วน
 - ใช้ ... เฉพาะก่อนจังหวะลุ้นหรือเฉลย, เว้นบรรทัดว่างแทนการขึ้นช่วงใหม่
 - ห้ามใส่ [pause] marker ใดๆ
-- ${self ? SELF_PERSON[language] ?? SELF_PERSON.th : `เล่าแบบนักเล่านิทานในร้านน้ำชา มีจังหวะ ชวนติดตาม · ${vo.person}`}${engage ? `\n${engageRule(language)}` : ''}${language === 'th' ? `\n${READINGS_RULE}` : ''}`
+- ${self ? SELF_PERSON[language] ?? SELF_PERSON.th : `เล่าแบบนักเล่านิทานในร้านน้ำชา มีจังหวะ ชวนติดตาม · ${vo.person}`}${engage ? `\n${engageRule(language)}` : ''}${language === 'th' ? `\n${READINGS_RULE}` : ''}${aiInstructionsRule(aiInstructions, "เขียนบท")}`
 }
 
 /** พากย์จีน — ตัวอย่างในกฎหมวดเป็นภาษาไทย ให้เขียนเป็นจีนทั้งบท */
