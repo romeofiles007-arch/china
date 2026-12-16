@@ -1,4 +1,4 @@
-import { CUSTOM_GENRE_LABEL, bindCustomGenre } from './custom-category.js'
+import { CUSTOM_GENRE_LABEL, bindCustomGenre, bindGenreSelectors } from './custom-category.js'
 import { createAiInstructions, applyAiInstructions } from './ai-instructions.js'
 import { createScriptEditor } from './script-editor.js'
 /**
@@ -57,6 +57,7 @@ async function load() {
 const save = () => chrome.storage.local.set({ panel: S })
 const aiNotes = createAiInstructions({
   input: $('aiInstructions'), saveButton: $('saveAiInstructions'), clearButton: $('clearAiInstructions'),
+  mirrors: [{ input: $('manualAiInstructions'), saveButton: $('manualSaveAiInstructions'), clearButton: $('manualClearAiInstructions'), onStatus: (text, kind) => setStatus('manualAiInstructionsStatus', text, kind) }],
   read: async () => api(await localApp(), '/api/ai-instructions'),
   write: async (text) => api(await localApp(), '/api/ai-instructions', { text }),
   cache: ({ text, pending }) => { S.aiInstructions = text; S.aiInstructionsPending = pending; save().catch(() => {}) },
@@ -1600,9 +1601,7 @@ function renderTopicMode() {
   $('genreBox').hidden = false
   applyCategoryTheme(S.genre)
   renderSelfMonk()
-  $('topicGenre').disabled = busy || localBusy()
-  $('topicGenre').value = categoryGenre(S.genre)
-  customGenre.render()
+  genreSelectors.render(categoryGenre(S.genre), busy || localBusy())
   $('topicAutoHint').hidden = mode !== 'auto'
   $('autoTitleBox').hidden = mode === 'auto' && !autoRunning
   $('suggestTopics').disabled = busy || localBusy()
@@ -1652,14 +1651,15 @@ const selfMode = () => categoryOf(S.genre)?.id === 'self'
 /** บันทึกหมวดที่เลือกลงตั้งค่าในเครื่อง — ผลิตต่อเนื่องใช้หมวดนี้ */
 const syncGenre = async () => api(await localApp(), '/api/clip-settings', { genre: categoryGenre(S.genre) }).catch(() => null)
 const customGenre = bindCustomGenre({ select: $('topicGenre'), hint: $('customGenreHint'), input: $('aiInstructions'), box: $('aiInstructionsBox'), notesHint: $('aiInstructionsHint'), notesLabel: $('aiInstructionsLabel') })
-$('topicGenre').addEventListener('change', async () => {
-  S.genre = $('topicGenre').value
+const manualCustomGenre = bindCustomGenre({ select: $('manualTopicGenre'), hint: $('manualCustomGenreHint'), input: $('manualAiInstructions'), box: $('manualAiInstructionsBox'), notesHint: $('manualAiInstructionsHint'), notesLabel: $('manualAiInstructionsLabel') })
+const genreSelectors = bindGenreSelectors({ source: $('topicGenre'), manual: $('manualTopicGenre'), onRender: () => { customGenre.render(); manualCustomGenre.render() }, onChange: async (value) => {
+  S.genre = value
   applyCategoryTheme(S.genre)
   await save()
   renderSelfMonk()
   renderProdGenre()
   await syncGenre()
-})
+} })
 
 $('autoTopicMode').addEventListener('click', async (e) => {
   const b = e.target.closest('button')
