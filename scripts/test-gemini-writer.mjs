@@ -4,6 +4,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { runInNewContext } from 'node:vm'
+import { geminiWriter } from '../pipeline/lib/gemini-writer.mjs'
 import { rankModels, geminiChat, writerOf, WRITERS, trimForWebWriter } from '../pipeline/lib/gemini_text.mjs'
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
@@ -49,10 +51,8 @@ test('Gemini เว็บ: ส่วนขยายมีตัวขับ gemi
   const driver = read('extension/content-gemini.js')
   assert.ok(!/^\s*export\b/m.test(driver), 'content script ไม่ใช่ module — ห้าม export')
   for (const sel of ['rich-textarea', 'model-response', 'message-content', 'ส่งข้อความ', 'หยุดคำตอบ', 'คัดลอก']) assert.ok(driver.includes(sel), `ตัวขับต้องรู้จัก ${sel}`)
-  const auto = read('pipeline/autopilot.mjs')
-  assert.match(auto, /runJob\(\{ agent: 'gemini', kind: 'prompt'/)
-  assert.match(auto, /trimForWebWriter\(prompt\)/)
-  assert.match(auto, /^function altWriter\(\)/m, 'ต้องเป็น function declaration — ขั้นคิดหัวข้อเรียกก่อนถึงบรรทัดที่ประกาศ')
+  assert.match(read('pipeline/lib/gemini-writer.mjs'), /runJob\(\{ agent: 'gemini', kind: 'prompt'/)
+  assert.match(read('pipeline/lib/gemini-writer.mjs'), /trimForWebWriter\(prompt\)/)
 })
 
 /** fetch ปลอม — ตอบตามรุ่นที่ถูกเรียก บันทึกทุกคำขอไว้ตรวจ */
@@ -105,12 +105,33 @@ test('key ผิด → error ทันที ไม่ลองรุ่นอ�
   }
 })
 
-test('autopilot: ผู้เขียนเป็น Gemini ใช้ทั้งคิดหัวข้อและเขียนบท · ล้มแล้วใช้ ChatGPT แทน', () => {
+test('autopilot: คิดหัวข้อและตรวจซ้ำผ่านผู้เขียนเดียวกัน รวมถึงเมื่อ Gemini ตอบผิดพลาด', async () => {
   const src = read('pipeline/autopilot.mjs')
-  assert.match(src, /writer\.ask\(/, 'เขียนบทผ่านผู้เขียนที่เลือก')
-  assert.match(src, /topicGemini\.ask\(prompt, \{ label:/, 'คิดหัวข้อผ่าน Gemini')
-  assert.match(src, /เปลี่ยนไปใช้ ChatGPT สำหรับคลิปนี้/)
-  assert.match(src, /restart\(\)/, 'เปลี่ยนผู้เขียนกลางการปรับความยาว → ส่ง prompt เต็มให้ ChatGPT')
+  const block = src.match(/  const topicGemini = geminiWriter\(config\)[\s\S]+?(?=\n  await requireBridge\(\))/)?.[0]
+  assert.ok(block)
+  assert.match(src, /askTopic\(prompt, 'คิดหัวข้อ \+ ให้คะแนน'/)
+  assert.match(src, /askTopic\(prompt, 'ตรวจเรื่องซ้ำ'/)
+  assert.match(src, /writer\.ask\(/)
+  assert.match(src, /if \(gemini\) return gemini\.ask\(prompt,/)
+  const calls = []
+  const ask = runInNewContext(block + '\naskTopic', {
+    config: { script: { writer: 'gemini-web' } },
+    geminiWriter(config) {
+      assert.equal(config.script.writer, 'gemini-web')
+      return { ask: async (_prompt, { label }) => {
+        calls.push(label)
+        if (label === 'ตรวจเรื่องซ้ำ') throw new Error('Gemini tab failed')
+        return 'หัวข้อ'
+      } }
+    },
+    promptChatGPT: () => assert.fail('Gemini ที่เลือกไว้ต้องไม่เรียก ChatGPT'),
+  })
+  assert.equal(await ask('prompt', 'คิดหัวข้อ + ให้คะแนน', 20), 'หัวข้อ')
+  await assert.rejects(ask('prompt', 'ตรวจเรื่องซ้ำ', 10), /Gemini tab failed/)
+  assert.deepEqual(calls, ['คิดหัวข้อ + ให้คะแนน', 'ตรวจเรื่องซ้ำ'])
+  assert.equal(geminiWriter({ script: { writer: 'gemini-web' } }).name, 'Gemini เว็บ')
+  assert.equal(geminiWriter({ script: { writer: 'gemini' } }).name, 'Gemini API')
+  assert.equal(geminiWriter({ script: { writer: 'chatgpt' } }), null)
 })
 
 test('แผงข้าง: ปุ่มผู้เขียนบท + ช่องใส่ key · bridge บันทึก script.writer', () => {

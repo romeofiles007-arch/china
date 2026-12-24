@@ -30,6 +30,7 @@ import { hasKey } from '../pipeline/lib/env.mjs'
 import { killStray } from './halt.js'
 import { allCredits } from '../pipeline/lib/credits.mjs'
 import { WRITERS, writerOf } from '../pipeline/lib/gemini_text.mjs'
+import { geminiWriter } from '../pipeline/lib/gemini-writer.mjs'
 import { shotlistFiles, readRounds, resetRounds, mergeRounds, saveRound, nextRoundPrompt } from '../pipeline/lib/shotlist.mjs'
 import { execFileSync } from 'node:child_process'
 import { parseTimecodeFilename } from '../pipeline/lib/shotfile.mjs'
@@ -565,6 +566,15 @@ export function createUi({ jobs, enqueue, lastPoll, token, port, json, readBody,
           else await synthCloud(engine, [{ index: 0, text: sample, out: file }], { voice: id, model: config.tts[engine]?.model, emotion, speed }, () => {})
         }
         return json(res, 200, { url: `/files/_previews/${encodeURIComponent(name)}?v=${Math.round(statSync(file).mtimeMs)}` }), true
+      }
+
+      if (req.method === 'POST' && path === '/api/writer/gemini') {
+        const writer = geminiWriter(loadConfig())
+        if (!writer) return json(res, 409, { error: 'การตั้งค่าผู้เขียนเปลี่ยนแล้ว กรุณาลองใหม่' }), true
+        const { prompt, label } = await readBody(req)
+        if (typeof prompt !== 'string' || !prompt.trim()) return json(res, 400, { error: 'ยังไม่ได้ระบุคำขอ' }), true
+        const text = await writer.ask(prompt, { label: String(label ?? writer.name), timeoutMs: 10 * 60_000, tries: 1 })
+        return json(res, 200, { text }), true
       }
 
       // ผู้ใช้กรอก Gemini API key เองในแผงข้าง → เขียนลง .env (ไฟล์นี้ถูก gitignore)

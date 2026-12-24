@@ -135,7 +135,7 @@ await test('กระจายเรื่อง: บุคคลที่ทำ
 await test('หัวข้อที่เสนอในแผงข้างถูกตรวจซ้ำจริง (ไม่ใช่แค่ฝากไว้ใน prompt)', () => {
   const panel = read('extension/sidepanel.js')
   assert.match(panel, /import \{ screenTopics, localDuplicate \} from '\.\/dedupe\.js'/)
-  assert.match(panel, /screenTopics\(offered, recent, \(prompt\) => askChatGPT\(prompt\)\)/)
+  assert.match(panel, /screenTopics\(offered, recent, \(prompt\) => askWriter\(prompt, 'ตรวจเรื่องซ้ำ'\)\)/)
   // ซ้ำทุกข้อ → ไม่เอาเข้ารายการให้เลือก แต่บอกให้กดเสนอใหม่
   assert.match(panel, /ซ้ำกับเรื่องที่ทำไปแล้ว — กด "เสนอหัวข้อใหม่" อีกครั้ง/)
   // หัวข้อที่พิมพ์เองก็ต้องถูกเตือน และแก่นเรื่องถูกส่งไปเก็บกับคลิป

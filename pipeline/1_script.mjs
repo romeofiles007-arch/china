@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * ขั้นที่ 1 — หัวข้อ + VO script ผ่าน ChatGPT (Chrome extension)
+ * ขั้นที่ 1 — หัวข้อ + VO script ผ่านผู้เขียนที่ตั้งไว้
  *
  *   node pipeline/1_script.mjs topics            → ขอ 5 หัวข้อ viral
  *   node pipeline/1_script.mjs script 3          → เขียนสคริปต์จากหัวข้อข้อ 3
@@ -11,6 +11,7 @@ import { writeFileSync, readFileSync, existsSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { loadConfig, ROOT } from './lib/config.mjs'
 import { requireBridge, runJob } from './lib/bridge.mjs'
+import { geminiWriter } from './lib/gemini-writer.mjs'
 import { topicsPrompt, scriptPrompt, parseTopics } from './lib/prompts.mjs'
 import { ensureProfile } from './lib/clip_profile.mjs'
 import { slugify } from '../extension/prompts.js'
@@ -41,12 +42,17 @@ for (const [field, value] of [
   }
 }
 
-if (config.script.provider !== 'chatgpt-extension') {
+const gemini = geminiWriter(config)
+if (!gemini && config.script.provider !== 'chatgpt-extension') {
   console.error(`ขั้นนี้รองรับเฉพาะ chatgpt-extension — ตอนนี้ config ตั้งเป็น ${config.script.provider}`)
   process.exit(1)
 }
 
 async function ask(prompt, label) {
+  if (gemini) {
+    console.log('ส่งงานให้ ' + gemini.name + ' (' + label + ')')
+    return gemini.ask(prompt, { label })
+  }
   await requireBridge()
   console.log(`ส่งงานให้ ChatGPT (${label}) — ดูเบราว์เซอร์ได้เลย`)
   const result = await runJob({

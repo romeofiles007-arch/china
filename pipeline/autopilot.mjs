@@ -37,7 +37,7 @@ import { clipSource, postPrompt, parsePost, savePost, readPost } from './lib/pos
 import { exportForAutoPost } from './lib/autopost.mjs'
 import { dueToday, runAnalysis, pickMode, insightsText, analysisUse, useLines, clipExplores, loadState as analysisState } from './lib/analysis.mjs'
 import { pageForNew, pageForClip, savePlan, plannedPage, clipCategory as pageCategory } from './lib/posting.mjs'
-import { geminiChat, writerOf, trimForWebWriter } from './lib/gemini_text.mjs'
+import { geminiWriter, geminiWeb } from './lib/gemini-writer.mjs'
 
 // ── อาร์กิวเมนต์ ──
 const raw = process.argv.slice(2)
@@ -89,17 +89,18 @@ if (autoTopic) {
   const seen = listSeenTitles()
   console.log('▶ แผนกคิดหัวข้อ')
   console.log(`   แนว: ${!config.script.genre || config.script.genre === 'mix' ? 'สุ่มหลากหลายแนว' : config.script.genre}${process.env.CLIP_MOOD === 'happy' ? ' · เพิ่มความสุข' : ''}`)
-  // ผู้เขียนบทเป็น Gemini → ให้ Gemini คิดหัวข้อด้วย · Gemini ล้มเมื่อไรใช้ ChatGPT แทนจนจบขั้นนี้
-  let topicGemini = altWriter()
+  const topicGemini = geminiWriter(config)
+  const topicWriter = topicGemini?.name ?? 'ChatGPT'
+  const askTopic = (prompt, label, timeoutMs) => topicGemini
+    ? topicGemini.ask(prompt, { label, timeoutMs })
+    : promptChatGPT(prompt, label, { timeoutMs })
   await requireBridge()
   // วิเคราะห์ยอดของเพจวันละรอบ ตอนเริ่มคลิปแรกของวัน (Chrome ของโปรเจกต์นี้เปิดอยู่แน่ และไม่ชนคิวโปรเจกต์อื่น) · ล้มไม่ขวางการทำคลิป
   if (dueToday()) {
     console.log('   วิเคราะห์ยอดของคลิปที่โพสต์แล้ว (วันละรอบ)…')
     await runAnalysis({
       log: (t) => console.log(`   ${t}`),
-      ask: (prompt) => (topicGemini
-        ? topicGemini.ask(prompt, { label: 'วิเคราะห์ยอดเพจ', timeoutMs: 10 * 60_000 })
-        : promptChatGPT(prompt, 'วิเคราะห์ยอดเพจ', { timeoutMs: 10 * 60_000 })),
+      ask: (prompt) => askTopic(prompt, 'วิเคราะห์ยอดเพจ', 10 * 60_000),
     }).catch((err) => console.warn(`   วิเคราะห์ไม่สำเร็จ: ${err.message} — ทำคลิปต่อตามปกติ`))
   }
   else if (analysisState().enabled) console.log('   🔎 วิเคราะห์ยอดของวันนี้ทำไปแล้ว — รอบต่อไปพรุ่งนี้')
@@ -108,21 +109,21 @@ if (autoTopic) {
   analysis = pickMode({ page: topicPage?.key })
   const insights = analysis.mode === 'guided' ? insightsText('topics', { page: topicPage?.key }) : ''
   for (const t of useLines(analysisUse({ topicMode: analysis.mode, page: topicPage }), 'topics')) console.log(`   ${t}`)
-  console.log(`   ${topicGemini ? topicGemini.name : 'ChatGPT'} กำลังเสนอหัวข้อและให้คะแนน…`)
+  console.log(`   ${topicWriter} กำลังเสนอหัวข้อและให้คะแนน…`)
   let topics = []
   for (let attempt = 1; attempt <= 3 && !topics.length; attempt++) {
     // ส่งให้เลี่ยงเฉพาะ 100 เรื่องล่าสุด (เดิมส่งทุกเรื่องที่เคยทำ — prompt ยาวขึ้นทุกคลิป) + หัวข้อที่เพิ่งถูกตัดเพราะซ้ำ
     const prompt = scoredTopicsPrompt(config, { avoid: [...recent.map((r) => r.title), ...rejected.map((r) => r.title)], seen, insights })
-    let result = null
-    if (topicGemini) {
-      result = await topicGemini.ask(prompt, { label: 'คิดหัวข้อ + ให้คะแนน' }).then((text) => ({ text }), (err) => {
-        console.warn(`   ${topicGemini.name} คิดหัวข้อไม่ได้ (${err.message}) — ใช้ ChatGPT แทน`)
-        topicGemini = null
-        return null
-      })
+    let result
+    try {
+      result = { text: await askTopic(prompt, 'คิดหัวข้อ + ให้คะแนน', 20 * 60_000) }
+    } catch (error) {
+      if (topicGemini) {
+        console.error('❌ หยุดที่แผนกคิดหัวข้อ — ' + topicWriter + ': ' + error.message)
+        process.exit(2)
+      }
+      result = { error }
     }
-    result ??= await promptChatGPT(prompt, 'คิดหัวข้อ + ให้คะแนน', { timeoutMs: 20 * 60_000 })
-      .then((text) => ({ text }), (err) => ({ error: err }))
     const doneSlugs = new Set(done.map(slugify))
     const offered = parseScoredTopics(result?.text ?? '').filter((t) => !doneSlugs.has(slugify(t.title)))
     if (!offered.length) {
@@ -132,7 +133,7 @@ if (autoTopic) {
     }
     for (const t of offered) console.log(`   ${String(t.score).padStart(3)} คะแนน · ${t.title}${t.why ? ` — ${t.why}` : ''}`)
     addSeenTitles(offered.map((t) => t.title)) // รวมข้อที่จะถูกตัด — ครั้งหน้าไม่เสนอซ้ำ
-    // ── ตัวกันทำเรื่องซ้ำ: ChatGPT ตัดสินเนื้อเรื่องเทียบ 100 เรื่องล่าสุด แล้วตัดข้อที่ซ้ำทิ้ง ──
+    // ── ตัวกันทำเรื่องซ้ำ: ผู้เขียนที่เลือกตัดสินเนื้อเรื่องเทียบ 100 เรื่องล่าสุด แล้วตัดข้อที่ซ้ำทิ้ง ──
     console.log(`   ตรวจเรื่องซ้ำกับ ${recent.length} เรื่องล่าสุด…`)
     // เลือกหมวดไว้ → ตัดหัวข้อที่ AI เสนอนอกหมวด (ลูกค้า VDO แจ้ง 6 ธ.ค. 2026: เลือกแนวหนึ่งแต่ได้อีกแนว)
     const inGenre = offered.filter((t) => topicInGenre(t, config.script.genre))
@@ -142,9 +143,9 @@ if (autoTopic) {
       continue
     }
     const screened = await screenTopics(inGenre, recent, async (prompt) =>
-      promptChatGPT(prompt, 'ตรวจเรื่องซ้ำ', { timeoutMs: 10 * 60_000 }))
+      askTopic(prompt, 'ตรวจเรื่องซ้ำ', 10 * 60_000))
     for (const r of screened.rejected) console.log(`   ✗ ซ้ำ ตัดออก · ${r.title}${r.sameAs ? ` — เหมือนเรื่อง "${r.sameAs.title}"` : ''}${r.why ? ` (${r.why})` : ''}`)
-    if (!screened.judged && recent.length && screened.fresh.length) console.warn(`   ⚠ ChatGPT ตรวจเรื่องซ้ำไม่สำเร็จ${screened.error ? ` (${screened.error.message})` : ''} — ใช้ผลตรวจชื่อเรื่องในเครื่องอย่างเดียว`)
+    if (!screened.judged && recent.length && screened.fresh.length) console.warn(`   ⚠ ${topicWriter} ตรวจเรื่องซ้ำไม่สำเร็จ${screened.error ? ` (${screened.error.message})` : ''} — ใช้ผลตรวจชื่อเรื่องในเครื่องอย่างเดียว`)
     rejected.push(...screened.rejected)
     guard = { window: recent.length, judged: screened.judged }
     // คะแนนสูงสุดมักเป็นตัวเอก/หลักธุรกิจเดิม — เรียงใหม่ให้หลีกคน/เรื่องที่เพิ่งทำ
@@ -154,8 +155,8 @@ if (autoTopic) {
   }
   if (!topics.length) {
     console.error(rejected.length
-      ? `\n❌ หยุดที่แผนกคิดหัวข้อ — หัวข้อที่ ChatGPT เสนอซ้ำกับ ${recent.length} เรื่องล่าสุดทุกข้อ (ขอใหม่ครบ 3 รอบแล้ว)`
-      : '\n❌ หยุดที่แผนกคิดหัวข้อ — ChatGPT ไม่ได้ส่งตารางหัวข้อที่อ่านได้')
+      ? `\n❌ หยุดที่แผนกคิดหัวข้อ — หัวข้อที่ ${topicWriter} เสนอซ้ำกับ ${recent.length} เรื่องล่าสุดทุกข้อ (ขอใหม่ครบ 3 รอบแล้ว)`
+      : `\n❌ หยุดที่แผนกคิดหัวข้อ — ${topicWriter} ไม่ได้ส่งตารางหัวข้อที่อ่านได้`)
     process.exit(2)
   }
   topicPick = { chosen: topics[0], candidates: topics, at: Date.now(), analysis, guard: { ...guard, rejected: rejected.map((r) => ({ title: r.title, sameAs: r.sameAs?.title ?? null, why: r.why, by: r.by })) } }
@@ -378,69 +379,16 @@ async function askChatGPT(prompt, label, { tries = 3, attachments, timeoutMs = 4
   throw lastError
 }
 
-/**
- * ผู้เขียนบท/คิดหัวข้อ — ChatGPT (ค่าเริ่มต้น) หรือ Gemini ตามที่เลือกในแผงข้าง (script.writer)
- * Gemini ล้ม (ไม่มี key โควตาหมดทุกรุ่น เน็ตล่ม) → เปลี่ยนไปใช้ ChatGPT จนจบคลิปนี้ ไม่ให้งานผลิตหยุด
- * restart = prompt ฉบับเต็มสำหรับเริ่มแชตใหม่ — ใช้ตอนเปลี่ยนผู้เขียนกลางการสั่งปรับในแชตเดิม (ChatGPT ไม่เห็นแชตของ Gemini)
- */
 const writer = (() => {
-  let gemini = altWriter()
+  const gemini = geminiWriter(config)
   return {
-    get name() { return gemini ? gemini.name : 'ChatGPT' },
-    async ask(prompt, label, { newChat = true, restart, timeoutMs } = {}) {
-      prompt = applyAiInstructions(prompt, config.script.aiInstructions, 'เขียนบท')
-      if (gemini) {
-        try {
-          return await gemini.ask(prompt, { newChat, label })
-        } catch (err) {
-          console.warn(`   ${label}: ${gemini.name} ใช้ไม่ได้ (${err.message}) — เปลี่ยนไปใช้ ChatGPT สำหรับคลิปนี้`)
-          gemini = null
-          if (!newChat && restart) return askChatGPT(restart(), label, { timeoutMs })
-        }
-      }
+    name: gemini?.name ?? 'ChatGPT',
+    async ask(prompt, label, { newChat = true, timeoutMs } = {}) {
+      if (gemini) return gemini.ask(prompt, { newChat, label, timeoutMs })
       return askChatGPT(prompt, label, { newChat, timeoutMs })
     },
   }
 })()
-
-/**
- * ผู้เขียนที่ไม่ใช่ ChatGPT ตามตั้งค่า (script.writer) — null = ใช้ ChatGPT
- *   gemini-web — แท็บ gemini.google.com ผ่านส่วนขยาย (ฟรี ใช้บัญชี Google ที่ล็อกอินใน Chrome)
- *   gemini     — Gemini API (ต้องมี key และโปรเจกต์ที่เปิด billing)
- * function declaration (hoisted) — ขั้นคิดหัวข้อเรียกใช้ก่อนถึงบรรทัดนี้ จึงห้ามพึ่งค่าคงที่ที่ประกาศทีหลัง
- */
-function altWriter() {
-  const kind = writerOf(config)
-  if (kind === 'gemini') {
-    const chat = geminiChat({ model: config.script.geminiModel })
-    return { name: 'Gemini API', ask: (prompt, { newChat = true } = {}) => chat.ask(prompt, { newChat }) }
-  }
-  if (kind !== 'gemini-web') return null
-  return geminiWeb()
-}
-
-/** แท็บ gemini.google.com ผ่านส่วนขยาย — ผู้เขียนตามตั้งค่า gemini-web และตัวแทน ChatGPT เมื่อ ChatGPT เกินโควตา */
-function geminiWeb() {
-  return {
-    name: 'Gemini เว็บ',
-    async ask(prompt, { newChat = true, label = 'Gemini เว็บ', timeoutMs = 25 * 60_000 } = {}) {
-      let lastError
-      // ลองใหม่เมื่อหน้าเว็บค้าง/ตอบไม่สำเร็จชั่วคราว · ติดโควตาหรือยังไม่ล็อกอิน ลองซ้ำไม่ช่วย → ให้ผู้เรียกสลับไป ChatGPT
-      for (let attempt = 1; attempt <= 2; attempt++) {
-        try {
-          const result = await runJob({ agent: 'gemini', kind: 'prompt', label, payload: { prompt: trimForWebWriter(prompt), newChat }, timeoutMs })
-          if (result?.text?.trim()) return result.text
-          lastError = new Error('Gemini เว็บตอบกลับว่าง')
-        } catch (err) {
-          lastError = err
-        }
-        if (/โควตา|ลงชื่อเข้าใช้/.test(lastError.message) || !newChat) break
-        await new Promise((r) => setTimeout(r, 30_000))
-      }
-      throw lastError
-    },
-  }
-}
 
 /** บทที่ใช้ไม่ได้ → เปลี่ยนชื่อเก็บไว้ (ไม่ลบ) ให้รอบหน้าเขียนใหม่ */
 function setAsideScript(file) {
@@ -547,7 +495,7 @@ async function scriptDepartment() {
     }
     if (attempt === 3) {
       setAsideScript(saved.file)
-      throw new Error(`ChatGPT เขียนบทยาว ${saved.minutes.toFixed(1)} นาที ห่างจากเป้า ${saved.target} นาทีเกินไป 3 รอบ — ลองกดทำคลิปอัตโนมัติอีกครั้ง หรือเพิ่มความยาวเป้าหมาย`)
+      throw new Error(`${writer.name} เขียนบทยาว ${saved.minutes.toFixed(1)} นาที ห่างจากเป้า ${saved.target} นาทีเกินไป 3 รอบ — ลองกดทำคลิปอัตโนมัติอีกครั้ง หรือเพิ่มความยาวเป้าหมาย`)
     }
     const chars = (saved.script.match(/[฀-๿]/g) || []).length
     revise = reviseLengthPrompt(config.script.language, { minutes: saved.minutes, target: saved.target, wordsPerMinute: config.script.wordsPerMinute, chars, pace: paceOf(profile), draft: saved.script })

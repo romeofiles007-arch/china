@@ -132,6 +132,17 @@ async function freshChatTab() {
   return tab.id
 }
 
+const writerLabel = () => clip?.options?.writer?.find((option) => option.id === clip.writer)?.label ?? 'ChatGPT'
+
+async function askWriter(prompt, label) {
+  if (clip?.writer !== 'gemini-web' && clip?.writer !== 'gemini') return askChatGPT(prompt)
+  stopIfRequested()
+  prompt = applyAiInstructions(prompt, await aiNotes.flush())
+  const { text } = await api(await localApp(), '/api/writer/gemini', { prompt, label })
+  stopIfRequested()
+  return text
+}
+
 async function askChatGPT(prompt, attachments) {
   prompt = applyAiInstructions(prompt, await aiNotes.flush())
   // บอก background ให้พักงาน ChatGPT จาก bridge ระหว่างนี้ (หมดอายุเองใน 20 นาทีกันค้าง)
@@ -228,8 +239,8 @@ function newClipMood() {
 $('askTopics').addEventListener('click', async () => {
   $('topicsRawBox').hidden = true
   try {
-    const text = await withBusy('topicsStatus', 'ChatGPT กำลังคิดหัวข้อ', async () =>
-      askChatGPT(topicsPrompt(await blueprint(), { titleLanguage: S.titleLanguage, genre: S.genre, mood: newClipMood() })),
+    const text = await withBusy('topicsStatus', writerLabel() + ' กำลังคิดหัวข้อ', async () =>
+      askWriter(topicsPrompt(await blueprint(), { titleLanguage: S.titleLanguage, genre: S.genre, mood: newClipMood() }), 'คิดหัวข้อ'),
     )
     const topics = parseTopics(text)
     if (!topics.length) {
@@ -269,8 +280,8 @@ async function writeScript() {
   const row = S.scoredTopics?.find((t) => t.title === S.selected.title)
   if (row?.plot) opts.plot = row.plot
   try {
-    const text = await withBusy('scriptStatus', 'ChatGPT กำลังเขียนบท (บทยาว ใช้เวลาหลายนาที)', async () =>
-      askChatGPT(scriptPrompt(await blueprint(), S.selected.title, opts)),
+    const text = await withBusy('scriptStatus', writerLabel() + ' กำลังเขียนบท (บทยาว ใช้เวลาหลายนาที)', async () =>
+      askWriter(scriptPrompt(await blueprint(), S.selected.title, opts), 'เขียนบท'),
     )
     const script = cleanScript(text)
     if (!script) {
@@ -1677,8 +1688,8 @@ $('suggestTopics').addEventListener('click', async () => {
     const recent = history.recent ?? [] // 100 เรื่องล่าสุด + แก่นเรื่อง — ใช้ตรวจเรื่องซ้ำ
     const avoid = recent.length ? recent.map((r) => r.title) : history.done ?? []
     const seen = history.seen ?? []
-    const text = await withBusy('suggestStatus', 'ChatGPT กำลังคิดหัวข้อและให้คะแนน', async () =>
-      askChatGPT(scoredTopicsPrompt(await blueprint(), { titleLanguage: S.language, minutes: S.minutes, avoid, seen, genre: S.genre, mood: newClipMood(), insights: history.insights ?? '', recentPlots: recent.slice(0, 20).map((r) => r.plot || (r.key ? `${r.title} (${r.key})` : null)).filter(Boolean) })),
+    const text = await withBusy('suggestStatus', writerLabel() + ' กำลังคิดหัวข้อและให้คะแนน', async () =>
+      askWriter(scoredTopicsPrompt(await blueprint(), { titleLanguage: S.language, minutes: S.minutes, avoid, seen, genre: S.genre, mood: newClipMood(), insights: history.insights ?? '', recentPlots: recent.slice(0, 20).map((r) => r.plot || (r.key ? `${r.title} (${r.key})` : null)).filter(Boolean) }), 'คิดหัวข้อ + ให้คะแนน'),
     )
     const offered = parseScoredTopics(text)
     // จำไว้ว่าเสนออะไรไปแล้ว — ครั้งหน้าให้ ChatGPT เลี่ยง (รวมข้อที่จะถูกตัดเพราะซ้ำ)
@@ -1688,7 +1699,7 @@ $('suggestTopics').addEventListener('click', async () => {
     // ── ตัวกันทำเรื่องซ้ำ (ดู extension/dedupe.js) — ชั้นที่ 1 เทียบชื่อในเครื่อง · ชั้นที่ 2 ChatGPT ตัดสินเนื้อเรื่อง ──
     const screened = recent.length
       ? await withBusy('suggestStatus', `กำลังตรวจเรื่องซ้ำกับ ${recent.length} เรื่องล่าสุด`, () =>
-        screenTopics(offered, recent, (prompt) => askChatGPT(prompt)))
+        screenTopics(offered, recent, (prompt) => askWriter(prompt, 'ตรวจเรื่องซ้ำ')))
       : { fresh: offered, rejected: [], judged: false, error: null }
     const cut = screened.rejected
     if (!screened.fresh.length) {
@@ -1953,17 +1964,17 @@ function renderWriterSwitch(note) {
   $('writerKeyRow').hidden = !(useApi && !hasKey)
   const status = $('clipWriterHint')
   status.dataset.tone = useApi && !hasKey ? 'warn' : 'ok'
-  const fallback = 'ถ้าใช้ไม่ได้จะใช้ ChatGPT แทนเอง · กำกับภาพและคำโพสต์ยังเป็น ChatGPT'
+  const otherStages = 'แผนกกำกับภาพและคำโพสต์ใช้ ChatGPT'
   status.textContent = note ?? (web
-    ? `คลิปถัดไป Gemini คิดหัวข้อและเขียนบทในแท็บ gemini.google.com (ต้องล็อกอิน Google ใน Chrome นี้) · ${fallback}`
+    ? `คลิปถัดไป Gemini คิดหัวข้อ ตรวจเรื่องซ้ำ และเขียนบทในแท็บ gemini.google.com (ต้องล็อกอิน Google ใน Chrome นี้) · ${otherStages}`
     : useApi
       ? hasKey
-        ? `🔑 มี Gemini key แล้ว — คลิปถัดไป Gemini API คิดหัวข้อและเขียนบท (โปรเจกต์ของ key ต้องเปิด billing) · ${fallback}`
-        : '⚠️ ยังไม่มี Gemini key — ใส่ key ด้านล่างก่อน ไม่งั้นคลิปถัดไปจะยังใช้ ChatGPT เขียน'
-      : 'คลิปถัดไป ChatGPT คิดหัวข้อและเขียนบทผ่านแท็บเบราว์เซอร์')
+        ? `🔑 มี Gemini key แล้ว — คลิปถัดไป Gemini API คิดหัวข้อ ตรวจเรื่องซ้ำ และเขียนบท (โปรเจกต์ของ key ต้องเปิด billing) · ${otherStages}`
+        : '⚠️ เพิ่ม Gemini key ด้านล่างเพื่อใช้งาน Gemini API'
+      : 'คลิปถัดไป ChatGPT คิดหัวข้อ ตรวจเรื่องซ้ำ และเขียนบทผ่านแท็บเบราว์เซอร์')
   // หัวกล่องบอกผู้เขียนที่ใช้อยู่ด้วย
   const head = $('autoTopicBlock').querySelector('.blockHead')
-  head.dataset.agentLabel = `ปราชญ์เขียนบท · ${web ? 'Gemini เว็บ' : useApi && hasKey ? 'Gemini API' : 'ChatGPT'}`
+  head.dataset.agentLabel = `ปราชญ์เขียนบท · ${web ? 'Gemini เว็บ' : useApi ? 'Gemini API' : 'ChatGPT'}`
 }
 
 async function saveWriterKey() {
