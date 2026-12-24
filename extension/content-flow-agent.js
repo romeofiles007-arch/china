@@ -410,18 +410,9 @@ async function openProject() {
 
 /** ช่องพิมพ์ปกติ (ไม่ใช่ agent) มีตัวบอกจำนวน credit — ใช้ตรวจว่าชุดนี้ฟรีจริงก่อนให้ agent ใช้ */
 async function verifyFreeSettings(model, ratio = "16:9") {
-  // project ใหม่ของ Flow (ก.ย. 2026) เปิดแชต Agent ด้านขวาเอง → ช่องพิมพ์ปกติที่มีปุ่ม Agent/ตัวเลือกโมเดลถูกซ่อน → ปิดแชตก่อน
-  const chatPanel = SEL.agentPanel()
-  if (visible(chatPanel) && !SEL.settingsTrigger() && !visible(SEL.agentChip())) {
-    const close = byAria(L.close, chatPanel).find(visible)
-    if (close) {
-      realClick(close)
-      await waitFor(() => visible(SEL.agentChip()), { timeout: 10_000, label: 'ช่องพิมพ์หลังปิดแชต Agent' })
-      await sleep(500)
-    }
-  }
+  await leaveAgentSettings()
+  if (!SEL.settingsTrigger()) await agentChip()
   await setAgent(false)
-  await waitFor(SEL.settingsTrigger, { label: 'ปุ่มตั้งค่าโมเดล' })
 
   // แผงตั้งค่าโมเดลวาดใหม่ทุกครั้งที่เปลี่ยนตัวเลือก (เช่น Video → Image) → ห้ามเก็บ element ไว้ใช้ซ้ำ ต้อง query ใหม่ทุกครั้ง
   const pane = () => $$('.cdk-overlay-pane').find((p) => visible(p) && L.creditsPane.test(text(p)))
@@ -514,13 +505,13 @@ async function verifyFreeSettings(model, ratio = "16:9") {
 }
 
 /** รอจน DOM ของ element หยุดเปลี่ยน — แผง Agent settings โหลดค่าที่บันทึกไว้จาก server แล้ววาดใหม่หลังเปิดไม่กี่ร้อยมิลลิวินาที */
-async function waitSettled(getRoot, { quietMs = 1200, timeout = 15_000, requireStable = false } = {}) {
+async function waitSettled(getRoot, { quietMs = 1200, timeout = 15_000, requireStable = false, readState } = {}) {
   const deadline = Date.now() + timeout
   let last = ''
   let since = Date.now()
   while (Date.now() < deadline) {
     const root = getRoot()
-    const snapshot = root ? root.innerHTML + '|' + $$('input:checked', root).map((input) => input.value).join('|') : ''
+    const snapshot = root ? (readState ? JSON.stringify(readState()) : root.innerHTML + '|' + $$('input:checked', root).map((input) => input.value).join('|')) : ''
     if (snapshot !== last) {
       last = snapshot
       since = Date.now()
@@ -550,6 +541,27 @@ const AGENT = {
   radios: (root) => $$('button[role="radio"]', root ?? document),
 }
 
+// A failed run can leave Image defaults open, hiding the regular composer and its credit estimate.
+async function leaveAgentSettings() {
+  const timeoutOnly = (error) => { if (error?.code !== 'FLOW_WAIT_TIMEOUT') throw error; return null }
+  for (const view of [AGENT.sub, AGENT.root]) {
+    if (!view()) continue
+    const back = AGENT.back()
+    if (!back) break
+    realClick(back)
+    await waitFor(() => !view(), { timeout: 2000, label: 'กลับจากหน้าตั้งค่า Agent' }).catch(timeoutOnly)
+  }
+  const panel = SEL.agentPanel()
+  if (visible(panel) && (!SEL.settingsTrigger() || AGENT.sub() || AGENT.root())) {
+    const close = byAria(L.close, panel).find(visible)
+    if (close) {
+      realClick(close)
+      await waitFor(() => !visible(SEL.agentPanel()), { timeout: 2000, label: 'ปิดแผง Agent' }).catch(timeoutOnly)
+    }
+  }
+  if (AGENT.sub() || AGENT.root()) throw new Error('ปิดแผง Image defaults หรือ Agent settings ไม่สำเร็จ — หยุดก่อนตรวจเครดิต')
+}
+
 /** Apply one setting at a time; Flow saves asynchronously and may redraw the controls. */
 async function setAgentImageDefaults(model, ratio) {
   const state = () => {
@@ -571,7 +583,7 @@ async function setAgentImageDefaults(model, ratio) {
     if (error?.code !== 'FLOW_WAIT_TIMEOUT') throw error
     return null
   }
-  const settle = () => waitSettled(AGENT.sub, { quietMs: 1200, timeout: 6000, requireStable: true })
+  const settle = () => waitSettled(AGENT.sub, { quietMs: 1200, timeout: 6000, requireStable: true, readState: state })
   const apply = async (label, ready, find) => {
     for (let attempt = 0; attempt < 3; attempt++) {
       if (ready()) return
@@ -1300,6 +1312,7 @@ async function runImageJob(job) {
     const credits = await verifyFreeSettings(model, aspect)
     if (credits !== 0) throw new Error(`ชุด ${model} · x1 ใช้ ${Number.isFinite(credits) ? credits : '?'} credits ไม่ใช่ 0 — หยุดไว้ก่อน ไม่ได้สั่ง agent`)
     await configureAgent(model, { dryRun: false, ratio: aspect })
+    await toBridge('PROGRESS', { id: job.id, progress: { done: 0, total: expected, stage: 'credit-check', projectUrl: projectHref(), model, outputs: 1, credits } })
     let busyWaits = 0
     let busyWaited = 0
     /** Flow คิวเต็ม → รอเว้นช่วงยาวขึ้นเรื่อยๆ (heartbeat ระหว่างรอ) · คืน false เมื่อรอรวมเกิน BUSY_MAX_MS */

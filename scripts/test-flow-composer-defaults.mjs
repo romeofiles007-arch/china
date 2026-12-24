@@ -9,11 +9,13 @@ function method(name) {
   assert.ok(m, name)
   return src.slice(m.index, src.indexOf('\n}', m.index) + 2)
 }
-const code = ['waitFor', 'waitSettled', 'verifyFreeSettings'].map(method).join('\n')
-function page({ model = 'Nano Banana 2 Lite', ratio = '9:16', image = true, count = 'x2', credits = 0, mode = 'normal', disabled = false, duplicate = false, multipleChecked = false, missingModel = false, closedAt = Infinity, disabledImage = false } = {}) {
+const code = ['waitFor', 'waitSettled', 'leaveAgentSettings', 'verifyFreeSettings'].map(method).join('\n')
+function page({ model = 'Nano Banana 2 Lite', ratio = '9:16', image = true, count = 'x2', credits = 0, mode = 'normal', disabled = false, duplicate = false, multipleChecked = false, missingModel = false, closedAt = Infinity, disabledImage = false, staleSettings = false } = {}) {
   let now = 0, opened = false, reverted = false
   const s = { model, ratio, image, count, credits }
-  const clicks = [], pending = []
+  const clicks = [], pending = [], events = []
+  let agentView = staleSettings ? 'sub' : null
+  const agentPanel = staleSettings ? { isConnected: true } : null
   const later = (ms, fn) => pending.push({ at: now + ms, fn })
   const sleep = async ms => { now += ms; for (let i = pending.length - 1; i >= 0; i--) if (pending[i].at <= now) { const p = pending.splice(i, 1)[0]; p.fn() } }
   const node = (label, group, value) => ({ innerText: label, isConnected: true, disabled: group === 'count' ? disabled : disabledImage,
@@ -21,6 +23,7 @@ function page({ model = 'Nano Banana 2 Lite', ratio = '9:16', image = true, coun
     click() { activate(this, 'native') }, group, value
   })
   const activate = (el, type) => {
+    if (el.navigate) { el.navigate(); return }
     if (el.group === 'open') { opened = true; return }
     clicks.push([el.innerText, type, now])
     if (el.group === 'count') {
@@ -33,12 +36,18 @@ function page({ model = 'Nano Banana 2 Lite', ratio = '9:16', image = true, coun
   const p = { isConnected: true, get innerText() { return 'Generating will use ' + s.credits + ' credits' }, get innerHTML() { return JSON.stringify(s) } }
   const modelBtn = () => ({ innerText: 'image ' + s.model, isConnected: true })
   const trigger = node('settings', 'open', true)
-  const L = { modelFamily: ['model'], image: ['Image'], creditsPane: /Generating will use/, credits: /Generating will use\s*(\d+)\s*credits/ }
+  const move = (event, action) => ({ isConnected: true, navigate: () => { events.push(event); action() } })
+  const back = () => agentView === 'sub'
+    ? move('agent-sub-back', () => { agentView = 'root' })
+    : move('agent-root-back', () => { agentView = null })
+  const close = move('agent-close', () => { agentPanel.isConnected = false })
+  const L = { close: ['Close'], modelFamily: ['model'], image: ['Image'], creditsPane: /Generating will use/, credits: /Generating will use\s*(\d+)\s*credits/ }
   const scope = { Date: { now: () => now }, sleep, L, jobCancelled: false, running: false,
     visible: el => !!el?.isConnected, text: el => el?.innerText ?? '',
     $$: (selector) => selector === '.cdk-overlay-pane' ? (opened && now < closedAt ? [p] : []) : selector === 'button[role="radio"]' ? radios() : [],
-    SEL: { agentPanel: () => null, settingsTrigger: () => trigger },
-    byAria: labels => labels === L.modelFamily ? [modelBtn()] : [],
+    SEL: { agentPanel: () => agentPanel, settingsTrigger: () => agentPanel?.isConnected ? null : trigger },
+    AGENT: { sub: () => agentView === 'sub', root: () => agentView === 'root', back },
+    byAria: labels => labels === L.modelFamily ? [modelBtn()] : labels === L.close ? [close] : [],
     lastWordIs: (el, labels) => [labels].flat().includes(el?.innerText?.split(' ').pop()),
     setAgent: async () => {}, currentRatio: () => s.ratio,
     setRatio: async (_root, wanted) => { if (s.ratio !== wanted) { clicks.push(['ratio:' + wanted]); s.ratio = wanted; later(600, () => { s.count = 'x2' }) } return true },
@@ -46,7 +55,7 @@ function page({ model = 'Nano Banana 2 Lite', ratio = '9:16', image = true, coun
     realClick: el => activate(el, 'events'), escapeMenus: () => { opened = false }
   }
   vm.createContext(scope); vm.runInContext(flowText + '\nconst { sameModel, labelText } = CartoonFlowText;\n' + code + '\nglobalThis.go = verifyFreeSettings;', scope)
-  return { s, clicks, go: () => scope.go('Nano Banana 2 Lite', '9:16') }
+  return { s, clicks, events, go: () => scope.go('Nano Banana 2 Lite', '9:16') }
 }
 test('composer uses native x1 activation and keeps an already correct Lite', async () => {
   const h = page(); assert.equal(await h.go(), 0); assert.deepEqual(h.clicks.map(c => c[0]), ['x1'])
@@ -146,3 +155,11 @@ test('multiple checked ratios are not read as a valid ratio', () => {
 test('ratio menu preserves quota and cancellation errors', async () => {
   const h = ratioPage({ dropdown: true, quota: true }); await assert.rejects(h.go(), e => e.code === 'quota');
 });
+
+test('stale Image defaults and Agent settings are dismissed before verifying a free Lite x1 composer', async () => {
+  const h = page({ staleSettings: true, model: 'Nano Banana 3' })
+  assert.equal(await h.go(), 0)
+  assert.deepEqual(h.events.slice(0, 3), ['agent-sub-back', 'agent-root-back', 'agent-close'])
+  assert.equal(h.s.model, 'Nano Banana 2 Lite')
+  assert.equal(h.s.count, 'x1')
+})
